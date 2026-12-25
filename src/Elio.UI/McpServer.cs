@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using Elio.Connections;
 using Elio.Core;
-using Elio.Localtonet;
 
 namespace Elio.UI;
 
@@ -20,11 +19,6 @@ namespace Elio.UI;
 /// servers Elio has connected to before: the password or key must already be saved, and the server's key
 /// already trusted. It never asks anyone anything, because there is nobody at this end to ask, so every
 /// command it runs is written to a log in the data folder instead.
-///
-/// The computers on the user's Localtonet accounts are servers too, switched on the same two ways. They are
-/// reached through Localtonet, and only with an access key saved in the vault: without one the connection has
-/// to be approved in the browser, which nobody here can do. Their key is the one Localtonet recorded when the
-/// computer was paired, so there is no host key to have trusted before.
 ///
 /// Sending a file to a server and fetching one from it are allowed apart from commands, the same two ways: a switch of their
 /// own in Settings, and again for each server. One does not allow the other. They go over SFTP, never replace a file unless
@@ -210,7 +204,7 @@ public static class McpServer
 
         writer.WriteStartObject();
         writer.WriteString("name", ListTool);
-        writer.WriteString("description", "Lists the servers saved in Elio and the computers on its Localtonet accounts: name, kind, address, user, group and tags. Never includes passwords or keys.");
+        writer.WriteString("description", "Lists the servers saved in Elio: name, kind, address, user, group and tags. Never includes passwords or keys.");
         writer.WriteStartObject("inputSchema");
         writer.WriteString("type", "object");
         writer.WriteStartObject("properties");
@@ -221,12 +215,12 @@ public static class McpServer
 
         // Two read-only tools, so that an AI tool can look around without being handed a shell. They run as commands
         // all the same, with the same permissions, limits and log as run_command, on servers with a POSIX shell.
-        WriteServerTool(writer, ReadTool, "Read a file on a server", "Reads a text file on a saved server or a Localtonet device, at most the first 64 KB. Needs the same permissions as run_command, and is logged the same way.", "path", "The file's path on the server.");
-        WriteServerTool(writer, ListDirectoryTool, "List a folder on a server", "Lists a folder on a saved server or a Localtonet device, with sizes, dates and permissions (ls -la). Needs the same permissions as run_command, and is logged the same way.", "path", "The folder's path on the server. Empty for the home folder.");
+        WriteServerTool(writer, ReadTool, "Read a file on a server", "Reads a text file on a saved server, at most the first 64 KB. Needs the same permissions as run_command, and is logged the same way.", "path", "The file's path on the server.");
+        WriteServerTool(writer, ListDirectoryTool, "List a folder on a server", "Lists a folder on a saved server, with sizes, dates and permissions (ls -la). Needs the same permissions as run_command, and is logged the same way.", "path", "The folder's path on the server. Empty for the home folder.");
 
         writer.WriteStartObject();
         writer.WriteString("name", RunTool);
-        writer.WriteString("description", "Runs one command over SSH on a saved server, or on a Localtonet device, and returns its exit code and output. Works only if the user has allowed it in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). Every command is written to a log the user can read.");
+        writer.WriteString("description", "Runs one command over SSH on a saved server and returns its exit code and output. Works only if the user has allowed it in Elio's settings and for that server, and has connected to that server from Elio before. Every command is written to a log the user can read.");
         writer.WriteStartObject("inputSchema");
         writer.WriteString("type", "object");
         writer.WriteStartObject("properties");
@@ -253,7 +247,7 @@ public static class McpServer
             writer,
             UploadTool,
             "Send a file to a server",
-            "Sends one file from this computer to a saved server or a Localtonet device, over SFTP, and says how many bytes arrived. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
+            "Sends one file from this computer to a saved server, over SFTP, and says how many bytes arrived. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before. A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
             "The file to send, on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A relative path, a network path and Elio's own data folder are refused.",
             "Where to put it on the server. A folder, or a path ending in /, gets the file inside it under its own name. ~ stands for the home folder.",
             "Replace the file if it is already there. Without it, a file that exists is left alone and the call fails.");
@@ -261,7 +255,7 @@ public static class McpServer
             writer,
             DownloadTool,
             "Save a file from a server",
-            "Saves one file from a saved server or a Localtonet device on this computer, over SFTP, and says where it was saved and how big it is. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
+            "Saves one file from a saved server on this computer, over SFTP, and says where it was saved and how big it is. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before. A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
             "Where to save it on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A folder, or a path ending in a separator, gets the file inside it under its own name; folders that are missing are made. A relative path, a network path and Elio's own data folder are refused.",
             "The file to fetch, on the server. ~ stands for the home folder.",
             "Replace the file if it is already there. Without it, a file that exists is left alone and the call fails.");
@@ -377,29 +371,27 @@ public static class McpServer
         // Read fresh each time: the user may have added a server or changed the setting since the last call.
         HostLibrary library = Stores.Hosts().Load();
 
-        // The computers on the user's Localtonet accounts, as the window last listed them.
-        IReadOnlyList<HostEntry> devices = Stores.Localtonet().Load().Devices;
         return name.GetString() switch
         {
-            ListTool => ListServers(library, devices, elsewhere),
-            RunTool => await RunCommandAsync(library, devices, elsewhere, Argument("server"), Argument("command")).ConfigureAwait(false),
+            ListTool => ListServers(library, elsewhere),
+            RunTool => await RunCommandAsync(library, elsewhere, Argument("server"), Argument("command")).ConfigureAwait(false),
             ReadTool => Argument("path") is { Length: > 0 } file
-                ? await RunCommandAsync(library, devices, elsewhere, Argument("server"), ReadFileCommand(file)).ConfigureAwait(false)
+                ? await RunCommandAsync(library, elsewhere, Argument("server"), ReadFileCommand(file)).ConfigureAwait(false)
                 : ("A path is needed.", true),
-            ListDirectoryTool => await RunCommandAsync(library, devices, elsewhere, Argument("server"), ListDirectoryCommand(Argument("path"))).ConfigureAwait(false),
-            UploadTool => await MoveFileAsync(library, devices, elsewhere, upload: true, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
-            DownloadTool => await MoveFileAsync(library, devices, elsewhere, upload: false, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
+            ListDirectoryTool => await RunCommandAsync(library, elsewhere, Argument("server"), ListDirectoryCommand(Argument("path"))).ConfigureAwait(false),
+            UploadTool => await MoveFileAsync(library, elsewhere, upload: true, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
+            DownloadTool => await MoveFileAsync(library, elsewhere, upload: false, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
             _ => null,
         };
     }
 
-    private static (string Text, bool Failed) ListServers(HostLibrary library, IReadOnlyList<HostEntry> devices, bool elsewhere)
+    private static (string Text, bool Failed) ListServers(HostLibrary library, bool elsewhere)
     {
-        List<HostEntry> shown = library.Hosts.Concat(devices).Where(h => !elsewhere || IsOpenToElsewhere(h)).OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        List<HostEntry> shown = library.Hosts.Where(h => !elsewhere || IsOpenToElsewhere(h)).OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
         // An empty list would read as if nothing were saved in Elio.
         if (elsewhere && shown.Count == 0)
-            return ($"No server is open to AI tools that connect from elsewhere. The user can allow it in Elio for each server: edit the server, open Advanced and tick \"{ElsewhereBox}\" (for a Localtonet device, right-click it and choose Edit).", false);
+            return ($"No server is open to AI tools that connect from elsewhere. The user can allow it in Elio for each server: edit the server, open Advanced and tick \"{ElsewhereBox}\".", false);
 
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
@@ -411,18 +403,10 @@ public static class McpServer
                 writer.WriteString("name", host.Name);
                 writer.WriteString("kind", host.Kind.ToString().ToLowerInvariant());
                 writer.WriteString("address", host.Address);
-                if (host.Localtonet)
-                {
-                    // The address is what Localtonet calls the computer. It has no port or login of its own to name.
-                    writer.WriteString("via", "localtonet");
-                }
-                else
-                {
-                    // What the server really connects with, which its group or its identity may have supplied.
-                    ResolvedHost resolved = ConnectionResolver.Resolve(host, library);
-                    if (host.Kind is HostKind.Ssh or HostKind.Telnet) writer.WriteNumber("port", resolved.Port);
-                    if (resolved.User.Length > 0) writer.WriteString("user", resolved.User);
-                }
+                // What the server really connects with, which its group or its identity may have supplied.
+                ResolvedHost resolved = ConnectionResolver.Resolve(host, library);
+                if (host.Kind is HostKind.Ssh or HostKind.Telnet) writer.WriteNumber("port", resolved.Port);
+                if (resolved.User.Length > 0) writer.WriteString("user", resolved.User);
 
                 if (library.Groups.FirstOrDefault(g => g.Id == host.GroupId) is HostGroup group) writer.WriteString("group", group.Name);
                 if (host.Tags.Count > 0)
@@ -451,20 +435,20 @@ public static class McpServer
     internal static IReadOnlyList<string> OpenTo(bool elsewhere)
     {
         AppSettings settings = AppServices.Settings;
-        return Stores.Hosts().Load().Hosts.Concat(Stores.Localtonet().Load().Devices)
+        return Stores.Hosts().Load().Hosts
             .Where(h => (settings.McpRunCommands && h.AllowMcpCommands || settings.McpTransferFiles && h.AllowMcpFiles) && (!elsewhere || h.AllowMcpRemote))
             .Select(h => h.Name)
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
-    private static async Task<(string Text, bool Failed)?> RunCommandAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, bool elsewhere, string serverName, string command)
+    private static async Task<(string Text, bool Failed)?> RunCommandAsync(HostLibrary library, bool elsewhere, string serverName, string command)
     {
         if (!Stores.Settings().Load().McpRunCommands)
             return ("Running commands is turned off. The user can allow it in Elio under Settings.", true);
         if (serverName.Length == 0 || command.Length == 0) return ("Both a server and a command are needed.", true);
 
-        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, forFiles: false, elsewhere).ConfigureAwait(false);
+        (Route? route, string? problem) = await PrepareAsync(library, serverName, forFiles: false, elsewhere).ConfigureAwait(false);
         if (route is null) return (problem!, true);
 
         // Nothing is run that cannot be written down afterwards.
@@ -491,14 +475,14 @@ public static class McpServer
     /// Sends a file to a server or fetches one from it. It is allowed the way a command is, in Settings and again for the
     /// server, but by switches of its own: what lets a tool run commands does not let it move files, and the other way round.
     /// </summary>
-    private static async Task<(string Text, bool Failed)?> MoveFileAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, bool elsewhere, bool upload, string serverName, string localPath, string remotePath, bool overwrite)
+    private static async Task<(string Text, bool Failed)?> MoveFileAsync(HostLibrary library, bool elsewhere, bool upload, string serverName, string localPath, string remotePath, bool overwrite)
     {
         if (!Stores.Settings().Load().McpTransferFiles)
             return ("Moving files is turned off. The user can allow it in Elio under Settings.", true);
         if (serverName.Length == 0 || localPath.Length == 0 || remotePath.Length == 0)
             return ("A server, a path on this computer (local_path) and a path on the server (remote_path) are all needed.", true);
 
-        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, forFiles: true, elsewhere).ConfigureAwait(false);
+        (Route? route, string? problem) = await PrepareAsync(library, serverName, forFiles: true, elsewhere).ConfigureAwait(false);
         if (route is null) return (problem!, true);
 
         // Nothing is moved that cannot be written down afterwards.
@@ -519,18 +503,11 @@ public static class McpServer
         return result.Succeeded ? (summary, false) : (result.Failure!, true);
     }
 
-    /// <summary>Where a call is going: the server, and how to open the connection to it once everything has been checked.</summary>
-    private sealed record Route(HostEntry Target, Func<CancellationToken, Task<Opened>> OpenAsync);
+    /// <summary>Where a call is going: the server, and what to connect to it with once everything has been checked.</summary>
+    private sealed record Route(HostEntry Target, Opened Opened);
 
-    /// <summary>What to connect with: the servers on the way, and what decides whether their keys are accepted. A device's link goes with it.</summary>
-    private sealed class Opened(IReadOnlyList<SshEndpoint> path, HostKeyPolicy policy, LocaltonetLink? link = null) : IAsyncDisposable
-    {
-        public IReadOnlyList<SshEndpoint> Path { get; } = path;
-
-        public HostKeyPolicy Policy { get; } = policy;
-
-        public ValueTask DisposeAsync() => link?.DisposeAsync() ?? ValueTask.CompletedTask;
-    }
+    /// <summary>What to connect with: the servers on the way, and what decides whether their keys are accepted.</summary>
+    private sealed record Opened(IReadOnlyList<SshEndpoint> Path, HostKeyPolicy Policy);
 
     /// <summary>
     /// Finds the one server that was named and checks that AI tools may use it, then gathers what it takes to log in to it,
@@ -538,9 +515,9 @@ public static class McpServer
     /// </summary>
     /// <param name="forFiles">Whether the call moves a file, which a server allows apart from commands, and not runs one.</param>
     /// <param name="elsewhere">Whether the tool connected from elsewhere, which a server allows apart from the rest.</param>
-    private static async Task<(Route? Route, string? Problem)> PrepareAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, string serverName, bool forFiles, bool elsewhere)
+    private static async Task<(Route? Route, string? Problem)> PrepareAsync(HostLibrary library, string serverName, bool forFiles, bool elsewhere)
     {
-        List<HostEntry> named = library.Hosts.Concat(devices).Where(h => h.Name.Equals(serverName, StringComparison.OrdinalIgnoreCase)).ToList();
+        List<HostEntry> named = library.Hosts.Where(h => h.Name.Equals(serverName, StringComparison.OrdinalIgnoreCase)).ToList();
         if (named.Count != 1) return (null, named.Count == 0 ? $"There is no server named \"{serverName}\"." : $"More than one server is named \"{serverName}\".");
 
         // The setting lets AI tools in at all; which servers they may touch is chosen one by one.
@@ -549,16 +526,12 @@ public static class McpServer
         {
             string action = forFiles ? "move files to or from" : "run commands on";
             string box = forFiles ? "AI tools may send and receive files on this server" : "AI tools may run commands on this server";
-            return (null, target.Localtonet
-                ? $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: right-click the device in the Localtonet list, choose Edit and tick \"{box}\"."
-                : $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: edit the server, open Advanced and tick \"{box}\".");
+            return (null, $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: edit the server, open Advanced and tick \"{box}\".");
         }
 
         if (elsewhere && !target.AllowMcpRemote)
         {
-            return (null, target.Localtonet
-                ? $"{target.Name} is not open to AI tools that connect from elsewhere. The user can allow it in Elio: right-click the device in the Localtonet list, choose Edit and tick \"{ElsewhereBox}\"."
-                : $"{target.Name} is not open to AI tools that connect from elsewhere. The user can allow it in Elio: edit the server, open Advanced and tick \"{ElsewhereBox}\".");
+            return (null, $"{target.Name} is not open to AI tools that connect from elsewhere. The user can allow it in Elio: edit the server, open Advanced and tick \"{ElsewhereBox}\".");
         }
 
         Vault vault = CurrentVault();
@@ -566,15 +539,6 @@ public static class McpServer
         // Said before anything else: without this a tool would be told that no password is saved, and tell the user
         // to save one again.
         if (vault is { PasswordEnabled: true, IsLocked: true }) return (null, VaultWaitsForPassword);
-
-        if (target.Localtonet)
-        {
-            // Without an access key the owner has to approve each connection in the browser, and there is nobody here to do that.
-            if (vault.Get(target.Id) is not { } accessKey)
-                return (null, $"No access key is saved for {target.Name}. The user has to add one in Elio: right-click the device in the Localtonet list and choose Enter access key, or Get access keys for all devices.");
-
-            return (new Route(target, token => OpenDeviceAsync(target, accessKey, token)), null);
-        }
 
         var known = new KnownHosts();
         var steps = new List<ResolvedHost>();
@@ -613,24 +577,7 @@ public static class McpServer
         }
 
         HostKeyPolicy policy = (endpoint, key) => known.Check(endpoint.Host, endpoint.Port, key.Fingerprint) == HostKeyStatus.Trusted;
-        return (new Route(target, _ => Task.FromResult(new Opened(path, policy))), null);
-    }
-
-    /// <summary>
-    /// Reaches a Localtonet device through its node, the way the window does. The access key either opens the device or it
-    /// does not: an approval page is never opened, so a key that has lapsed is a failure.
-    /// </summary>
-    private static async Task<Opened> OpenDeviceAsync(HostEntry device, string accessKey, CancellationToken cancellation)
-    {
-        DeviceSession session = await LocaltonetConnect.RequestAsync(
-            new LocaltonetApi(LocaltonetApi.DefaultUrl),
-            device.Address,
-            accessKey,
-            _ => throw new UnauthorizedAccessException("The access key saved for this device is not valid any more. The user has to enter a new one in Elio."),
-            cancellation).ConfigureAwait(false);
-
-        LocaltonetLink link = await LocaltonetLink.OpenAsync(session, cancellation).ConfigureAwait(false);
-        return new Opened([link.Endpoint], link.IsDeviceKey, link);
+        return (new Route(target, new Opened(path, policy)), null);
     }
 
     // Logins with a password that a server turned down, with what was said about it and when. A tool that hears that a
@@ -659,7 +606,7 @@ public static class McpServer
         long started = Stopwatch.GetTimestamp();
         try
         {
-            await using Opened opened = await route.OpenAsync(cancellation).ConfigureAwait(false);
+            Opened opened = route.Opened;
             CommandResult result = await SshCommandRunner.RunAsync(opened.Path, command, opened.Policy, cancellation).ConfigureAwait(false);
             NoteRefusal(result.Refused);
             return result;
@@ -679,7 +626,7 @@ public static class McpServer
         long started = Stopwatch.GetTimestamp();
         try
         {
-            await using Opened opened = await route.OpenAsync(cancellation).ConfigureAwait(false);
+            Opened opened = route.Opened;
             FileTransferResult result = upload
                 ? await SftpFileTransfer.UploadAsync(opened.Path, localPath, remotePath, overwrite, opened.Policy, cancellation).ConfigureAwait(false)
                 : await SftpFileTransfer.DownloadAsync(opened.Path, remotePath, localPath, overwrite, opened.Policy, cancellation).ConfigureAwait(false);
@@ -822,7 +769,6 @@ public static class McpServer
     private static string? AddToPath(HostEntry host, HostLibrary library, Vault vault, List<ResolvedHost> path, HashSet<Guid> visiting)
     {
         if (host.Kind != HostKind.Ssh) return $"{host.Name} is not an SSH server.";
-        if (host.Localtonet) return $"{host.Name} is a Localtonet device, which cannot be a jump host.";
         if (!visiting.Add(host.Id)) return $"{host.Name} is in its own chain of jump hosts.";
 
         ResolvedHost resolved = ConnectionResolver.Resolve(host, library);

@@ -66,8 +66,7 @@ public partial class WorkspaceView
         FilesView? view = null;
         void Report(string text, Uri? url) => Dispatcher.UIThread.Post(() => view?.Remote.ShowNotice(text));
 
-        // A Localtonet device is logged in to with a name that is no account's.
-        string login = host.Localtonet ? string.Empty : Resolve(host).User;
+        string login = Resolve(host).User;
         string note = sudo is not null ? L.T("Working as {0} on {1}, through sudo.", sudo.User, host.Name)
             : login.Length > 0 ? L.T("Working as {0} on {1}, through shell commands: the server has no SFTP.", login, host.Name)
             : L.T("Working on {0} through shell commands: the server has no SFTP.", host.Name);
@@ -96,9 +95,8 @@ public partial class WorkspaceView
             string? password = null;
             ShellConnection connection = await WithLoginChecksAsync(host, () => { }, report, (path, policy) =>
             {
-                // What logs in to a Localtonet device is a ticket for that one connection and nobody's password, so sudo is
-                // never given it. Nor is it given what opens a private key: an endpoint keeps that apart from a password.
-                password = host.Localtonet ? null : path[^1].Password;
+                // Sudo is not given what opens a private key: an endpoint keeps that apart from a password.
+                password = path[^1].Password;
                 return ShellConnection.ConnectAsync(path, policy, sudo, cancellation);
             }, cancellation);
 

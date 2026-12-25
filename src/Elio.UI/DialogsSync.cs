@@ -19,10 +19,10 @@ public sealed partial class DialogHost
     /// of them this device needed.
     /// </remarks>
     /// <param name="link">A link read from a QR code, to add this device with. The window then opens on that step.</param>
-    public Task ShowSyncAsync(SyncCoordinator sync, Func<Task> signIn, string? link = null) => Enqueue(false, result =>
+    public Task ShowSyncAsync(SyncCoordinator sync, string? link = null) => Enqueue(false, result =>
     {
         var stage = new Border();
-        var flow = new SyncFlow(this, sync, signIn, result, stage);
+        var flow = new SyncFlow(this, sync, result, stage);
         stage.Child = sync.IsOn ? flow.Status() : link is null ? flow.Welcome() : flow.Join(link);
         return Card(Scrolling(stage), 460);
     });
@@ -51,14 +51,14 @@ public sealed partial class DialogHost
     }
 
     /// <summary>The steps of the sync window, and what they share: which server, and the window they are shown in.</summary>
-    private sealed class SyncFlow(DialogHost host, SyncCoordinator sync, Func<Task> signIn, TaskCompletionSource<bool> result, Border stage)
+    private sealed class SyncFlow(DialogHost host, SyncCoordinator sync, TaskCompletionSource<bool> result, Border stage)
     {
         private static readonly FontFamily Mono = new("Consolas, Menlo, monospace");
 
-        // A key already fetched with a one-time code, while its device signs in to the account the sync belongs to.
+        // A key already fetched with a one-time code, while the step that needed it is tried again.
         private static (string Code, SyncPairing.DeviceLink Link, DateTime Until)? _fetched;
 
-        private string _server = AppServices.Settings.SyncServer is { Length: > 0 } chosen ? chosen : SyncCoordinator.DefaultServer;
+        private string _server = AppServices.Settings.SyncServer is { Length: > 0 } chosen ? chosen : SyncCoordinator.DefaultServer ?? string.Empty;
 
         private void Show(Control page) => stage.Child = page;
 
@@ -221,7 +221,7 @@ public sealed partial class DialogHost
                 // The server answered, but with a keyring that cannot or must not be used. The message says which.
                 Fail(ErrorText.Of(ex));
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or Elio.Localtonet.LocaltonetSignedOutException)
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
             {
                 Fail(L.T("Could not reach the sync server: {0}", ErrorText.Of(ex)));
             }
@@ -261,81 +261,29 @@ public sealed partial class DialogHost
         /// <summary>Before sync is on: what it is, and the ways into it from where this device stands.</summary>
         public Control Welcome()
         {
-            bool signedIn = AppServices.Localtonet.SignedIn;
             var error = ErrorLine();
-            var options = new StackPanel { Spacing = 8 };
-
-            if (signedIn)
+            var options = new StackPanel
             {
-                Button account = null!;
-                account = Option(
-                    L.T("Continue with my Localtonet account"),
-                    L.T("Elio looks whether sync is already set up for this account, and asks for the password either way."),
-                    "sync-with-account",
-                    () => _ = TryAsync(account, error, async () =>
-                    {
-                        // The account says whose data it is, so a code left over from an earlier try must not.
-                        sync.SetAccountKey(null);
-                        SyncEngine engine = Begin();
-                        bool exists = await Task.Run(() => engine.ExistsAsync(CancellationToken.None));
-                        Show(exists ? Unlock(withAccount: true) : Create());
-                    }));
-                options.Children.Add(account);
-                options.Children.Add(Option(
-                    L.T("I have a code from another device"),
-                    L.T("Type the code that device shows. No password is needed."),
-                    "sync-join",
-                    () => Show(Join())));
-            }
-            else
-            {
-                options.Children.Add(Option(
-                    L.T("This is my first device"),
-                    L.T("Choose a password and start syncing from here."),
-                    "sync-first",
-                    () => Show(Create())));
-                options.Children.Add(Option(
-                    L.T("I already sync on another device"),
-                    L.T("Type the code that device shows. No password is needed."),
-                    "sync-join",
-                    () => Show(Join())));
-                options.Children.Add(Option(
-                    L.T("Sign in with Localtonet first"),
-                    L.T("Then no code is needed: your account says which data is yours."),
-                    "sync-sign-in",
-                    () =>
-                    {
-                        // Signing in has a window of its own, and only one is shown at a time.
-                        result.TrySetResult(true);
-                        _ = Task.Run(async () =>
-                        {
-                            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(signIn);
-                            if (AppServices.Localtonet.SignedIn && !sync.IsOn) await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => host.ShowSyncAsync(sync, signIn));
-                        });
-                    }));
-            }
+                Spacing = 8,
+                Children =
+                {
+                    Option(
+                        L.T("This is my first device"),
+                        L.T("Choose a password and start syncing from here."),
+                        "sync-first",
+                        () => Show(Create())),
+                    Option(
+                        L.T("I already sync on another device"),
+                        L.T("Type the code that device shows. No password is needed."),
+                        "sync-join",
+                        () => Show(Join())),
+                },
+            };
 
-            // The server is the same for nearly everyone, so it stays out of the way until asked for.
+            // There is no server but the user's own, so its address is asked for along with the rest.
             TextBox server = Input(_server, tag: "sync-server");
+            server.PlaceholderText = "https://sync.example.com";
             server.TextChanged += (_, _) => _server = server.Text ?? string.Empty;
-            var serverField = new StackPanel
-            {
-                Spacing = 6,
-                IsVisible = false,
-                Children = { server, Hint(L.T("Where the encrypted copy is kept. Change it only if you run your own sync server.")) },
-            };
-            var serverToggle = new Button
-            {
-                Content = L.T("Sync server"),
-                Padding = new Thickness(0),
-                Background = ElioColors.Transparent,
-                Foreground = ElioColors.TextMuted,
-                FontSize = 12,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-                Tag = "sync-server-toggle",
-            };
-            serverToggle.Click += (_, _) => serverField.IsVisible = !serverField.IsVisible;
 
             var body = new StackPanel
             {
@@ -349,14 +297,12 @@ public sealed partial class DialogHost
                         {
                             Point(L.T("Your servers, groups, quick commands and trusted host keys follow you. Saved passwords too, if you want.")),
                             Point(L.T("Everything is encrypted on this device with a password only you know. The sync server cannot read it.")),
-                            Point(signedIn
-                                ? L.T("You are signed in as {0}. The account says which data is yours, so there is no code to carry between devices.", AppServices.Localtonet.Account)
-                                : L.T("No account is needed. The first device makes a code, and the others take it.")),
+                            Point(L.T("No account is needed. The first device makes a code, and the others take it.")),
                         },
                     },
+                    Field(L.T("Sync server"), server),
                     options,
                     error,
-                    new StackPanel { Spacing = 6, Children = { serverToggle, serverField } },
                 },
             };
 
@@ -379,8 +325,8 @@ public sealed partial class DialogHost
                 if (secret.Length < MinPassphraseLength) throw new SyncStepException(L.T("The password must be at least {0} characters.", MinPassphraseLength));
                 if (secret != again.Text) throw new SyncStepException(L.T("The two passwords do not match."));
 
-                // Without an account a code says which store on the server is this user's. It is made here.
-                if (!AppServices.Localtonet.SignedIn && sync.AccountKey is null) sync.SetAccountKey(SyncCoordinator.NewAccountKey());
+                // A code says which store on the server is this user's. It is made here.
+                if (sync.AccountKey is null) sync.SetAccountKey(SyncCoordinator.NewAccountKey());
 
                 SyncEngine engine = Begin();
                 string recoveryKey = await Task.Run(() => engine.CreateAsync(secret, CancellationToken.None));
@@ -427,11 +373,9 @@ public sealed partial class DialogHost
                 Spacing = 12,
                 Children =
                 {
-                    Paragraph(L.T("Your recovery key is below. If you forget your password, it is the only way to reach your data; nobody, including Localtonet, can recover it. It is shown only once.")),
+                    Paragraph(L.T("Your recovery key is below. If you forget your password, it is the only way to reach your data; nobody can recover it. It is shown only once.")),
                     Chip(recoveryKey, "sync-recovery"),
-                    Hint(AppServices.Localtonet.SignedIn
-                        ? L.T("To add another device: sign in with the same Localtonet account there, open Sync and type your sync password.")
-                        : L.T("To add another device: open Sync here again and choose Add another device. It shows a short code to type there.")),
+                    Hint(L.T("To add another device: open Sync here again and choose Add another device. It shows a short code to type there.")),
                     saved,
                 },
             };
@@ -439,7 +383,7 @@ public sealed partial class DialogHost
         }
 
         /// <summary>A device joining a sync that exists: only the password is asked.</summary>
-        private Control Unlock(bool withAccount)
+        private Control Unlock()
         {
             TextBox password = Input(secret: true, tag: "sync-pass");
             var error = ErrorLine();
@@ -487,11 +431,9 @@ public sealed partial class DialogHost
                 ElioStyle.IconLock,
                 ElioColors.Accent,
                 L.T("Type your sync password"),
-                withAccount
-                    ? L.T("Sync is already set up for this account. This is the password you chose on your first device.")
-                    : L.T("This is the password you chose on your first device."),
+                L.T("This is the password you chose on your first device."),
                 body,
-                Back(withAccount ? Welcome : () => Join()),
+                Back(() => Join()),
                 unlock);
         }
 
@@ -532,23 +474,6 @@ public sealed partial class DialogHost
             if (link is not null && !Take(link)) NotACode();
 
 
-            // Shown when the code turns out to belong to an account this device is not signed in to. Signing in
-            // has a window of its own, so this one closes, and comes back on this step with the code still in it.
-            Button signInFirst = MakeButton(L.T("Sign in with Localtonet"), primary: true);
-            signInFirst.Tag = "sync-sign-in-first";
-            signInFirst.HorizontalAlignment = HorizontalAlignment.Left;
-            signInFirst.IsVisible = false;
-            signInFirst.Click += (_, _) =>
-            {
-                string again = SyncLink.Format(RequireServer(), (code.Text ?? string.Empty).Trim());
-                result.TrySetResult(true);
-                _ = Task.Run(async () =>
-                {
-                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(signIn);
-                    if (!sync.IsOn) await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => host.ShowSyncAsync(sync, signIn, again));
-                });
-            };
-
             var buttons = new List<Button> { Back(Welcome) };
             if (AppServices.ScanQrCode is { } scanner)
             {
@@ -570,19 +495,16 @@ public sealed partial class DialogHost
 
                 if (SyncPairing.NormalizeLink(typed) is string normal)
                 {
-                    // The server hands a code's key over once. If the step stops after that, for a sign-in, the
-                    // key is kept here for the few minutes that takes, so the same code still works.
+                    // The server hands a code's key over once. If the step stops after that, the key is kept here for
+                    // a few minutes, so that the same code still works when it is tried again.
                     SyncPairing.DeviceLink link = _fetched is { } kept && kept.Code == normal && kept.Until > DateTime.UtcNow
                         ? kept.Link
                         : await SyncPairing.FetchLinkAsync(address, typed);
                     _fetched = (normal, link, DateTime.UtcNow.AddMinutes(10));
 
-                    // Without a sync code the store is found by the account, and the server will ask this device for it.
-                    if (link.AccountKey is null && !AppServices.Localtonet.SignedIn)
-                    {
-                        signInFirst.IsVisible = true;
-                        throw new SyncStepException(L.T("That sync belongs to a Localtonet account. Sign in with that account on this device, and it carries on from here."));
-                    }
+                    // Without a sync code the store belongs to an account, which this version has nothing to do with.
+                    if (link.AccountKey is null)
+                        throw new SyncStepException(L.T("Nothing is synced under that code yet. Check the code, or go back and start sync on this device."));
 
                     sync.SetAccountKey(link.AccountKey);
                     SyncEngine linked = Begin();
@@ -607,17 +529,13 @@ public sealed partial class DialogHost
                     throw new SyncStepException(L.T("Nothing is synced under that code yet. Check the code, or go back and start sync on this device."));
 
                 // A sync code says which data it is and no more, so the password is still to come.
-                Show(Unlock(withAccount: false));
+                Show(Unlock());
             });
 
             connect.Click += (_, _) => Submit();
             SubmitOnEnter(code, Submit);
             // On a phone the keyboard would come up over the Scan button, which is what most people are here for.
             if (AppServices.ScanQrCode is null) FocusWhenShown(code);
-
-            // Back from signing in, with the key of this very code already in hand: nothing is left to ask.
-            if (_fetched is { } waiting && waiting.Code == SyncPairing.NormalizeLink(code.Text) && AppServices.Localtonet.SignedIn)
-                Avalonia.Threading.Dispatcher.UIThread.Post(Submit);
 
             var body = new StackPanel
             {
@@ -627,7 +545,6 @@ public sealed partial class DialogHost
                     Field(L.T("Code from the other device"), code),
                     Hint(L.T("The code carries the key, so no password is asked. It works once, for ten minutes.")),
                     leadsTo,
-                    signInFirst,
                     error,
                 },
             };
@@ -682,9 +599,7 @@ public sealed partial class DialogHost
             var another = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = L.T("Add another device"), FontWeight = FontWeight.SemiBold, Foreground = ElioColors.Text } } };
             {
                 // The code carries the key itself, so the other device asks for nothing more: no password to type on a phone.
-                another.Children.Add(Paragraph(sync.AccountKey is null
-                    ? L.T("Get a code here. On the other device, sign in with the same Localtonet account, open Sync, choose \"I have a code from another device\" and type it. No password is asked.")
-                    : L.T("Get a code here. On the other device open Sync, choose \"I already sync on another device\" and type it. No password is asked.")));
+                another.Children.Add(Paragraph(L.T("Get a code here. On the other device open Sync, choose \"I already sync on another device\" and type it. No password is asked.")));
                 Button pair = MakeButton(L.T("Show a code"), primary: false);
                 pair.Tag = "sync-pair";
                 pair.HorizontalAlignment = HorizontalAlignment.Left;
@@ -724,9 +639,7 @@ public sealed partial class DialogHost
                         Spacing = 9,
                         Children =
                         {
-                            Point(sync.AccountKey is null
-                                ? L.T("With your Localtonet account {0}, on {1}.", AppServices.Localtonet.Account, host_)
-                                : L.T("With a sync code and no account, on {0}.", host_)),
+                            Point(L.T("With a sync code and no account, on {0}.", host_)),
                             Point(L.T("Encrypted with your sync password before anything leaves this device.")),
                         },
                     },

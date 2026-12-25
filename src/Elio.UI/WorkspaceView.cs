@@ -7,7 +7,6 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Elio.Connections;
-using Elio.Localtonet;
 using Elio.Core;
 using Elio.Terminal;
 using Elio.UI.Files;
@@ -839,76 +838,6 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     /// <summary>
-    /// Says, in a line above the terminals that takes nothing away from them, that a newer version can be had. It
-    /// stays until it is closed or the page is opened, and asks for nothing.
-    /// </summary>
-    public void ShowUpdateNotice(ReleaseInfo release)
-    {
-        // The address came from the network. It is looked at again here, where it is about to be used.
-        if (!UpdateCheck.IsReleasePage(release.Page)) return;
-
-        var open = new Button { Content = L.T("Open the download page"), Padding = new Thickness(10, 2), FontSize = ElioStyle.SmallFontSize, CornerRadius = new CornerRadius(6), Tag = "update-open" };
-        Button dismiss = CloseButton("update-dismiss", L.T("Not now"));
-        open.Click += async (_, _) =>
-        {
-            _updateBar.IsVisible = false;
-            await AppServices.OpenUrlAsync(this, release.Page);
-        };
-
-        var buttons = new List<Control> { dismiss, open };
-
-        // Where this copy can replace itself, the notice offers to, and the page becomes the place to read what changed.
-        if (release.Tag is not null && UpdateInstaller.CanInstall())
-        {
-            var install = new Button { Content = L.T("Update and restart"), Padding = new Thickness(10, 2), FontSize = ElioStyle.SmallFontSize, CornerRadius = new CornerRadius(6), Tag = "update-install" };
-            install.Click += (_, _) => _ = InstallUpdateAsync(release);
-            open.Content = L.T("Release notes");
-            buttons.Add(install);
-        }
-
-        ShowBar(L.T("Elio {0} is available.", release.Version), buttons);
-    }
-
-    /// <summary>
-    /// Downloads a release, checks it and swaps it for the running program, with the progress in the line above the
-    /// terminals, and then restarts Elio. Open tabs come back as they do after any restart. Nothing changes if any
-    /// step fails: the line says what went wrong and offers the download page instead.
-    /// </summary>
-    private async Task InstallUpdateAsync(ReleaseInfo release)
-    {
-        ShowBar(L.T("Downloading Elio {0}…", release.Version), []);
-        int shown = -1;
-        var progress = new Progress<double>(fraction =>
-        {
-            // The line is made again for each whole percent, not for each piece that arrives.
-            int percent = (int)(fraction * 100);
-            if (percent == shown) return;
-
-            shown = percent;
-            ShowBar(L.T("Downloading Elio {0}… {1}%", release.Version, percent), []);
-        });
-        try
-        {
-            await UpdateInstaller.InstallAsync(release, UpdateCheck.Running ?? new Version(0, 0), progress, CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException)
-        {
-            ShowNotice(L.T("Could not update Elio: {0}", ErrorText.Of(ex)), L.T("Open the download page"), () => _ = AppServices.OpenUrlAsync(this, release.Page));
-            return;
-        }
-
-        // The new version is in place. If it cannot be started from here, it is there for the next time Elio is opened.
-        if (!UpdateInstaller.Relaunch())
-        {
-            ShowNotice(L.T("Elio {0} is installed. Close Elio and open it again to use it.", release.Version));
-            return;
-        }
-
-        ShowBar(L.T("Restarting Elio…"), []);
-        (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
-    }
-
-    /// <summary>
     /// Says something in the line above the terminals, with one thing to do about it. It takes nothing away from
     /// the terminals, asks for nothing, and stays until it is closed, acted on, or replaced by the next one.
     /// </summary>
@@ -1380,14 +1309,6 @@ public sealed partial class WorkspaceView : UserControl
         {
             if (host.Kind != HostKind.Ssh)
                 return Task.FromResult(new CommandResult(null, string.Empty, string.Empty, TimeSpan.Zero, L.T("Commands can only be run on SSH servers.")));
-
-            if (host.Localtonet)
-            {
-                // Approving in the browser for every server of a batch would bury the user in tabs.
-                return KnownSecret(host) is null
-                    ? Task.FromResult(new CommandResult(null, string.Empty, string.Empty, TimeSpan.Zero, L.T("No access key is saved for {0}. Without a key, every connection needs approval in the browser.", host.Name)))
-                    : RunOnDeviceAsync(host, command, cancellation);
-            }
 
             List<HostEntry> path = PathOf(host);
             if (path.FirstOrDefault(NeedsSecret) is HostEntry missing)
@@ -2031,88 +1952,7 @@ public sealed partial class WorkspaceView : UserControl
         return true;
     }
 
-    private bool NeedsSecret(HostEntry host) => host.Kind is HostKind.Ssh or HostKind.Rdp && !host.Localtonet && LoginOf(host).NeedsSecret;
-
-    private async Task<CommandResult> RunOnDeviceAsync(HostEntry device, string command, CancellationToken cancellation)
-    {
-        try
-        {
-            return await ConnectDeviceAsync(device, null, (path, policy) => SshCommandRunner.RunAsync(path, command, policy, cancellation), cancellation);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            return new CommandResult(null, string.Empty, string.Empty, TimeSpan.Zero, ErrorText.Of(ex));
-        }
-    }
-
-    /// <summary>
-    /// Reaches a Localtonet device. With a saved access key it connects straight away; without one, the owner
-    /// approves this connection in the browser, the same as `localtonet ssh`. The device's key is checked
-    /// against the one Localtonet recorded when it was paired, so there is nothing to ask about here.
-    /// </summary>
-    /// <param name="report">Where to show progress. Null when no browser approval should be offered.</param>
-    private async Task<T> ConnectDeviceAsync<T>(HostEntry device, Action<string, Uri?>? report, Func<IReadOnlyList<SshEndpoint>, HostKeyPolicy, Task<T>> connect, CancellationToken cancellation)
-    {
-        LocaltonetAccount account = AppServices.Localtonet;
-        bool approvedInBrowser = false;
-
-        void NeedsApproval(Uri url)
-        {
-            if (report is null) throw new UnauthorizedAccessException(L.T("The access key for this device is not valid."));
-            approvedInBrowser = true;
-            report(L.T("Approve this connection in the browser. To skip approval each time, add an access key to the device."), url);
-            _ = Dispatcher.UIThread.InvokeAsync(() => AppServices.OpenUrlAsync(this, url));
-        }
-
-        DeviceSession session;
-        try
-        {
-            session = await LocaltonetConnect.RequestAsync(account.Api, device.Address, KnownSecret(device), NeedsApproval, cancellation);
-        }
-        catch (InvalidAccessKeyException) when (report is not null)
-        {
-            Forget(device);
-            session = await LocaltonetConnect.RequestAsync(account.Api, device.Address, null, NeedsApproval, cancellation);
-        }
-
-        report?.Invoke(L.T("Connecting to device {0}...", device.Name), null);
-        LocaltonetLink link = await LocaltonetLink.OpenAsync(session, cancellation);
-        T connected;
-        try
-        {
-            connected = await connect([link.Endpoint], link.IsDeviceKey);
-        }
-        catch
-        {
-            await link.DisposeAsync();
-            throw;
-        }
-
-        // The owner just went through the approval, with their second factor. Without a key they would again at the
-        // next connection, and a device that came after the keys were fetched never gets one by itself.
-        if (approvedInBrowser) Dispatcher.UIThread.Post(() => SuggestAccessKey(device));
-        return connected;
-    }
-
-    // Devices already told about during this run, so that connecting again does not bring the line back.
-    private static readonly HashSet<Guid> KeySuggested = [];
-
-    /// <summary>
-    /// Says, in the line above the terminals, that the device has no access key and offers to get one. The keys are got
-    /// for the whole account in one approval, which is the only way Localtonet hands them out. Once per device and run.
-    /// </summary>
-    private void SuggestAccessKey(HostEntry device)
-    {
-        if (!AppServices.Vault.IsAvailable || !KeySuggested.Add(device.Id)) return;
-
-        LocaltonetLogin? owner = AppServices.Localtonet.Accounts.FirstOrDefault(a => a.Id == (device.LocaltonetAccountId ?? string.Empty));
-        if (owner is null || AppServices.Localtonet.KeyOf(owner) is null) return;
-
-        ShowNotice(
-            L.T("{0} has no access key, so every connection to it has to be approved in the browser.", device.Name),
-            L.T("Get access keys"),
-            () => _ = AppServices.Localtonet.ImportKeysAsync(_dialogs, url => AppServices.OpenUrlAsync(this, url), owner));
-    }
+    private bool NeedsSecret(HostEntry host) => host.Kind is HostKind.Ssh or HostKind.Rdp && LoginOf(host).NeedsSecret;
 
     /// <summary>The servers to log in to, jump hosts first and the server itself last.</summary>
     /// <exception cref="InvalidOperationException">A jump host was deleted, or jump hosts point at each other.</exception>
@@ -2127,13 +1967,6 @@ public sealed partial class WorkspaceView : UserControl
             if (current.Kind != HostKind.Ssh)
             {
                 if (current != host) throw new InvalidOperationException(L.T("{0} is not an SSH server and cannot be used as a jump host.", current.Name));
-                path.Add(current);
-                return;
-            }
-
-            if (current.Localtonet)
-            {
-                if (current != host) throw new InvalidOperationException(L.T("Localtonet devices cannot be used as jump hosts yet."));
                 path.Add(current);
                 return;
             }
@@ -2528,7 +2361,7 @@ public sealed partial class WorkspaceView : UserControl
             {
                 HostKind.Telnet => $"{host.Address}:{host.Port}",
                 HostKind.Serial or HostKind.Local => host.Address,
-                _ => host.Localtonet ? $"Localtonet · {host.Name}" : $"{Resolve(host).User}@{host.Address}",
+                _ => $"{Resolve(host).User}@{host.Address}",
             },
         };
         if (Resolve(host).JumpHosts.Count is > 0 and int jumps) parts.Add(L.T("{0} jumps", jumps));
@@ -2579,13 +2412,6 @@ public sealed partial class WorkspaceView : UserControl
     {
         HostEntry host = pane.Host;
 
-        // A restored tab shouldn't open the browser by itself.
-        if (host.Localtonet && !interactive && KnownSecret(host) is null)
-        {
-            pane.ShowStatus(L.T("The connection to {0} needs approval in the browser.", host.Name), L.T("Connect"),() => _ = pane.Owner.ConnectAsync(pane, interactive: true));
-            return;
-        }
-
         foreach (HostEntry step in MissingSecrets(host))
         {
             if (!interactive || !await AskSecretAsync(step, L.T("Password")))
@@ -2608,7 +2434,7 @@ public sealed partial class WorkspaceView : UserControl
             {
                 HostKind.Local => L.T("Opening {0}...", host.Name),
                 HostKind.Serial => L.T("Opening port {0}...", host.Address),
-                _ => host.Localtonet ? L.T("Asking Localtonet about {0}...", host.Name) : L.T("Connecting to {0}...", host.Address),
+                _ => L.T("Connecting to {0}...", host.Address),
             });
         }
 
@@ -2623,7 +2449,7 @@ public sealed partial class WorkspaceView : UserControl
         HostEntry host = pane.Host;
 
         // Taken by the terminal when this connection is made, so it is said before anything can arrive.
-        pane.View.Charset = Charsets.AppliesTo(host.Kind, overMosh: host.Kind == HostKind.Ssh && Resolve(host).UseMosh && !host.Localtonet) ? host.Charset : null;
+        pane.View.Charset = Charsets.AppliesTo(host.Kind, overMosh: host.Kind == HostKind.Ssh && Resolve(host).UseMosh) ? host.Charset : null;
         if (pane.OpenTransport is not null)
         {
             ITerminalTransport custom = await pane.OpenTransport(columns, rows, cancellation);
@@ -2666,7 +2492,7 @@ public sealed partial class WorkspaceView : UserControl
                 pane.ConnectCancel?.Cancel();
             }));
 
-        if (Resolve(host).UseMosh && !host.Localtonet)
+        if (Resolve(host).UseMosh)
         {
             // Mosh has no login of its own: SSH starts its server, which answers with a port and a one-time key.
             CommandResult started = await WithLoginChecksAsync(host, () => pane.RetryAttempt = 0, Report, (path, policy) => SshCommandRunner.RunAsync(path, MoshTransport.StartCommandFor(host.TerminalType), policy, cancellation), cancellation);
@@ -2723,8 +2549,6 @@ public sealed partial class WorkspaceView : UserControl
     /// <summary>Connects, stopping to ask the user about unknown keys and refused logins.</summary>
     private async Task<T> WithLoginChecksAsync<T>(HostEntry host, Action onGiveUp, Action<string, Uri?> report, Func<IReadOnlyList<SshEndpoint>, HostKeyPolicy, Task<T>> connect, CancellationToken cancellation)
     {
-        if (host.Localtonet) return await ConnectDeviceAsync(host, report, connect, cancellation);
-
         OperationCanceledException GaveUp(string message)
         {
             onGiveUp();

@@ -170,12 +170,6 @@ public sealed class HostEntry : CarriesUnknown
     /// <summary>Variables set for a local shell, on top of the ones Elio itself has.</summary>
     public Dictionary<string, string> Environment { get; set; } = [];
 
-    /// <summary>A computer on the user's Localtonet account, reached through Localtonet. <see cref="Address"/> holds its device name.</summary>
-    public bool Localtonet { get; set; }
-
-    /// <summary>Which of the signed-in Localtonet accounts the computer belongs to.</summary>
-    public string? LocaltonetAccountId { get; set; }
-
     /// <summary>The proxy the connection is made through. Null leaves it to the group, and without one there the connection is direct.</summary>
     public ProxySettings? Proxy { get; set; }
 
@@ -428,7 +422,7 @@ public sealed class ProxySettings : CarriesUnknown
 }
 
 /// <summary>
-/// What the Remote Desktop of an SSH server or a Localtonet device logs in with, or its VNC server. It is kept in the
+/// What the Remote Desktop of an SSH server logs in with, or its VNC server. It is kept in the
 /// vault, apart from what opens the connection to the computer.
 /// </summary>
 public sealed record DesktopLogin(string User, string Password, int Port = DesktopLogin.UsualPort)
@@ -785,12 +779,6 @@ public sealed class AppSettings : IVersionedFile
     /// </summary>
     public bool SystemNotifications { get; set; } = true;
 
-    /// <summary>The Localtonet account Elio is signed in to, for showing. The key itself is in the vault.</summary>
-    public string? LocaltonetAccount { get; set; }
-
-    /// <summary>The Localtonet accounts Elio is signed in to. The first one is the one sync and sharing speak for.</summary>
-    public List<LocaltonetLogin> LocaltonetAccounts { get; set; } = [];
-
     /// <summary>Where encrypted copies of the library are kept. Empty means sync is off.</summary>
     public string? SyncServer { get; set; }
 
@@ -814,18 +802,6 @@ public sealed class AppSettings : IVersionedFile
     /// "code --wait". Empty leaves the choice to the system.
     /// </summary>
     public string EditorCommand { get; set; } = string.Empty;
-
-    /// <summary>Whether Elio asks GitHub at startup if there is a newer version. It is the only request it makes on its own.</summary>
-    public bool CheckForUpdates { get; set; } = true;
-
-    /// <summary>When a newer version was last asked about, so that it is asked at most once every six hours.</summary>
-    public DateTimeOffset? LastUpdateCheck { get; set; }
-
-    /// <summary>The newest version the user has been told about.</summary>
-    public string? UpdateNoticeVersion { get; set; }
-
-    /// <summary>When the user was last told about it, so that the same version is brought up again no more than once a day.</summary>
-    public DateTimeOffset? UpdateNoticeAt { get; set; }
 
     /// <summary>Action name to key sequence, only for the shortcuts the user changed.</summary>
     public Dictionary<string, string> Shortcuts { get; set; } = [];
@@ -941,7 +917,6 @@ public sealed class WorkspaceFile : IVersionedFile
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(VaultContents))]
 [JsonSerializable(typeof(IdentitySecret))]
-[JsonSerializable(typeof(LocaltonetCache))]
 [JsonSerializable(typeof(FrequentFoldersFile))]
 [JsonSerializable(typeof(HostAuthoritiesFile))]
 internal sealed partial class CoreJsonContext : JsonSerializerContext;
@@ -963,25 +938,6 @@ public sealed class VaultContents
 
     public Dictionary<Guid, DateTime> Deleted { get; set; } = [];
 
-    /// <summary>This device's own secrets, such as the Localtonet key and the sync key. Never synced.</summary>
+    /// <summary>This device's own secrets, such as the sync key. Never synced.</summary>
     public Dictionary<string, string> Local { get; set; } = [];
-}
-
-/// <summary>One Localtonet account Elio is signed in to. Its key is kept in the vault, never here.</summary>
-public sealed class LocaltonetLogin
-{
-    /// <summary>What tells the accounts apart on this computer. Empty for the first one, which predates having several.</summary>
-    public string Id { get; set; } = string.Empty;
-
-    public string? Email { get; set; }
-}
-
-/// <summary>The device list from the last time Localtonet was asked, so restored tabs can find their device.</summary>
-public sealed class LocaltonetCache : IVersionedFile
-{
-    public const int CurrentVersion = 1;
-
-    public int SchemaVersion { get; set; } = CurrentVersion;
-    int IVersionedFile.SupportedVersion => CurrentVersion;
-    public List<HostEntry> Devices { get; set; } = [];
 }

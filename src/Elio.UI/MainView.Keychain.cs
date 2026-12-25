@@ -139,8 +139,7 @@ public partial class MainView
 
     private Task InstallKeyAsync(Identity identity)
     {
-        // A Localtonet device is reached with an access key and has no account of the user's to put a key into.
-        List<HostEntry> servers = HostList.Hosts.Where(h => IsSsh(h) && !h.Localtonet).OrderBy(h => h.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        List<HostEntry> servers = HostList.Hosts.Where(IsSsh).OrderBy(h => h.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         return Dialogs.InstallKeyAsync(identity, servers, (host, cancellation) => InstallKeyOnAsync(identity, host, cancellation), switched => UseIdentityOn(identity, switched));
     }
 

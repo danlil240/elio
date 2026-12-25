@@ -131,9 +131,8 @@ public partial class MainView
 
         if (server is null)
         {
-            // Saved servers only: a Localtonet device is reached with an access key filed under its own id.
             HostEntry? picked = null;
-            List<PaletteItem> servers = HostList.Hosts.Where(h => IsSsh(h) && !h.Localtonet)
+            List<PaletteItem> servers = HostList.Hosts.Where(IsSsh)
                 .OrderBy(h => h.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(h => new PaletteItem(h.Name, HostListView.Describe(h), () => picked = h))
                 .ToList();
@@ -149,7 +148,7 @@ public partial class MainView
             server = picked;
         }
 
-        if (!IsSsh(server) || server.Localtonet)
+        if (!IsSsh(server))
         {
             await Dialogs.ShowMessageAsync(Title, L.T("Containers can only be listed on saved SSH servers."));
             return;

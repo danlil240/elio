@@ -301,7 +301,7 @@ public sealed partial class WorkspaceView
     private static bool CarriesFiles(TerminalPane pane) => pane.OpenTransport is not null || pane.Host.Kind switch
     {
         HostKind.Local => !OperatingSystem.IsWindows(),
-        HostKind.Ssh => pane.Host.Localtonet || !Resolve(pane.Host).UseMosh,
+        HostKind.Ssh => !Resolve(pane.Host).UseMosh,
         _ => true,
     };
 

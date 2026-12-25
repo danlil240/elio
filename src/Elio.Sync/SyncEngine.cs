@@ -38,7 +38,7 @@ public sealed partial class SyncWireJson : JsonSerializerContext;
 /// <summary>Someone else uploaded first. Fetch, merge and try again.</summary>
 public sealed class SyncConflictException() : Exception(L.T("Another device updated the data during sync."));
 
-/// <summary>Talks to a sync server. Proves who the user is with a short-lived proof from Localtonet.</summary>
+/// <summary>Talks to a sync server. Shows whose data it is with the sync code.</summary>
 public sealed class SyncServerClient(Uri server, Func<CancellationToken, Task<string>> proof, HttpClient? http = null)
 {
     private readonly HttpClient _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(60) };

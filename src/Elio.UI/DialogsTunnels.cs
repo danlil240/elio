@@ -19,7 +19,7 @@ public enum TunnelsLeft
 
 /// <content>
 /// The list of tunnels: the servers that have port forwards, where each forward is, and Start and Stop for it. On screen it
-/// is called "Port forwards", as the field in the server's form is: to someone who uses Localtonet, a tunnel is something else.
+/// is called "Port forwards", as the field in the server's form is: to many, a tunnel is something else.
 /// </content>
 public sealed partial class DialogHost
 {

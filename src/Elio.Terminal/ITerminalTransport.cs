@@ -1,7 +1,7 @@
 namespace Elio.Terminal;
 
 /// <summary>
-/// The byte stream behind one terminal: SSH, Telnet, serial, a local shell or a Localtonet device.
+/// The byte stream behind one terminal: SSH, Telnet, serial or a local shell.
 /// The terminal only ever sees this, so a new kind of connection never touches drawing or input.
 /// </summary>
 /// <remarks>

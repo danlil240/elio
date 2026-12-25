@@ -99,7 +99,6 @@ public partial class App : Application
                 AnnounceWindow(window);
                 if (OperatingSystem.IsMacOS()) desktop.ShutdownRequested += (_, e) => AskBeforeQuitting(desktop, e);
                 _ = window.View.OpenVaultThenRestoreAsync();
-                UpdateCheck.Start();
                 if (CrashLog.TakeUnseen() is string report)
                     window.View.Workspace.ShowNotice(Elio.Core.L.T("Elio closed unexpectedly last time. A report was saved on this computer, and nothing was sent anywhere: {0}", report));
                 break;
@@ -195,10 +194,9 @@ public partial class App : Application
         return plain is null ? null : new Elio.Terminal.ImagePixels(info.Width, info.Height, plain.Bytes);
     }
 
-    /// <summary>What runs once per app, whatever the platform: the device list, keeping earlier states, sync, and AI tools from elsewhere if they are let in.</summary>
+    /// <summary>What runs once per app, whatever the platform: keeping earlier states, sync, and AI tools from elsewhere if they are let in.</summary>
     public static void StartBackgroundWork()
     {
-        _ = AppServices.Localtonet.RefreshAsync();
         AppServices.ForgetSecretsOfDeleted();
 
         // Before sync, so that what was here when Elio was closed is kept before the changes from other devices come on top of it.

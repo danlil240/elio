@@ -52,7 +52,7 @@ public partial class MainView
 
         return AppServices.Sync.IsOn
             ? Dialogs.ShowMessageAsync(L.T("Sync"), L.T("Sync is already on on this device. Turn it off here first to join another one."))
-            : Dialogs.ShowSyncAsync(AppServices.Sync, () => HostList.Localtonet.SignInAsync(offerSync: false), link);
+            : Dialogs.ShowSyncAsync(AppServices.Sync, link);
     }
 
     /// <summary>
@@ -102,10 +102,9 @@ public partial class MainView
         await Workspace.OpenAsync(host);
     }
 
-    /// <summary>A saved server, a Localtonet device or a local shell, by its name.</summary>
+    /// <summary>A saved server or a local shell, by its name.</summary>
     private HostEntry? FindByName(string name) =>
         HostList.Hosts.FirstOrDefault(h => h.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase))
-        ?? AppServices.Localtonet.Devices.FirstOrDefault(h => h.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase))
         ?? AppServices.LocalShells.FirstOrDefault(h => h.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase));
 
     private async Task ConnectByNameAsync(string name, bool fromLink)

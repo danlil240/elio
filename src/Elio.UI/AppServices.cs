@@ -16,8 +16,6 @@ public static class AppServices
 
     public static KnownHosts KnownHosts { get; } = new();
 
-    public static LocaltonetAccount Localtonet { get; } = new();
-
     public static SyncCoordinator Sync { get; } = new();
 
     /// <summary>
@@ -215,8 +213,7 @@ public static class AppServices
         // What the other devices saved meanwhile could not be taken in.
         Sync.Schedule();
 
-        // These found no key to ask with, or to let anyone in by.
-        _ = Localtonet.RefreshAsync();
+        // These found no key to let anyone in by.
         McpHttpHost.Apply();
         McpRelayHost.Apply();
         VaultOpened?.Invoke();

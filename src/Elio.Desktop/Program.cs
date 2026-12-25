@@ -35,17 +35,13 @@ internal static partial class Program
                 Print(LaunchRequest.Usage);
                 return;
             case LaunchKind.Version:
-                Print("Elio " + (UpdateCheck.Running is { } version ? version.ToString(3) : "?") + "\n");
+                Print("Elio " + (AppVersion.Running is { } version ? version.ToString(3) : "?") + "\n");
                 return;
             case LaunchKind.Invalid:
                 Print("elio: " + request.Error + "\n\n" + LaunchRequest.Usage, error: true);
                 Environment.ExitCode = 2;
                 return;
         }
-
-        // A copy started by an update waits for the old one to finish closing, so that it does not take that one for a
-        // copy to hand its launch to, and clears away what the update left.
-        UpdateInstaller.AfterUpdate(args);
 
         // A copy that is already running takes this launch: a new tab, or whatever the command line asked for.
         if (SingleInstance.TryHandOver(request)) return;

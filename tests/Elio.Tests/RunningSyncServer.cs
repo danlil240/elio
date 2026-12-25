@@ -10,7 +10,7 @@ namespace Elio.Tests;
 
 /// <summary>
 /// The real sync server, run inside the test process on this computer's loopback address with a port the system
-/// picks and a database in the tests' own folder. Localtonet sign-in is off, so it never asks anyone anything.
+/// picks and a database in the tests' own folder. It never asks anyone anything.
 /// </summary>
 internal sealed class RunningSyncServer : IAsyncDisposable
 {
@@ -36,7 +36,6 @@ internal sealed class RunningSyncServer : IAsyncDisposable
             options =>
             {
                 options.PublicUrl = "http://sync.test";
-                options.Localtonet = string.Empty;
                 options.Database = Path.Combine(folder, "sync.db");
                 configure?.Invoke(options);
             });

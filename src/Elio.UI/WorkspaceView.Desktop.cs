@@ -5,7 +5,7 @@ using Elio.UI.Rdp;
 
 namespace Elio.UI;
 
-// The Remote Desktop of a computer reached by SSH, a Localtonet device among them. The desktop's port is asked for
+// The Remote Desktop of a computer reached by SSH. The desktop's port is asked for
 // through the SSH connection, so the computer needs no port of its own open for it.
 public partial class WorkspaceView
 {
@@ -25,10 +25,9 @@ public partial class WorkspaceView
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
 
         // A restored tab asks for nothing by itself.
-        bool approval = host.Localtonet && KnownSecret(host) is null;
-        if (interactive || (DesktopLoginOf(host) is not null && !approval && !MissingSecrets(host).Any())) _ = ConnectDesktopAsync(pane, interactive, askLogin ? DesktopLoginOf(host) : null);
+        if (interactive || (DesktopLoginOf(host) is not null && !MissingSecrets(host).Any())) _ = ConnectDesktopAsync(pane, interactive, askLogin ? DesktopLoginOf(host) : null);
         else pane.ShowStatus(
-            approval ? L.T("The connection to {0} needs approval in the browser.", host.Name) : L.T("A password is needed for {0}.", host.Name),
+            L.T("A password is needed for {0}.", host.Name),
             L.T("Connect"),
             () => _ = pane.Owner.ConnectDesktopAsync(pane, interactive: true));
         return pane;
@@ -138,7 +137,7 @@ public partial class WorkspaceView
     // The certificate is remembered under the computer's own name: the address connected to here says nothing of it.
     private Task<bool> TrustDesktopAsync(HostEntry host, int port, string fingerprint) =>
         Dispatcher.UIThread.InvokeAsync(() => ConfirmHostKeyOnceAsync(
-            new SshEndpoint(host.Localtonet ? host.Address.Replace(' ', '-') + ".localtonet" : host.Address, port, host.User),
+            new SshEndpoint(host.Address, port, host.User),
             new HostKeyInfo("rdp-tls", fingerprint)));
 
     private DesktopLogin? DesktopLoginOf(HostEntry host) => DesktopLogin.Read(SecretOf(DesktopLogin.SecretId(host.Id)));
@@ -154,8 +153,7 @@ public partial class WorkspaceView
     // The desktop has its own login, apart from the one that opened the way to it.
     private async Task<DesktopLogin?> AskDesktopLoginAsync(HostEntry host, DesktopLogin? before)
     {
-        // A device that runs its shells as whoever started it says only "device".
-        string user = host.Localtonet ? (host.User == "device" ? string.Empty : host.User) : Resolve(host).User;
+        string user = Resolve(host).User;
         CredentialField[] fields =
         [
             new(L.T("User name"), Secret: false, before?.User ?? user),

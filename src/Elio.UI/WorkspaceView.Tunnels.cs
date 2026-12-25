@@ -25,9 +25,6 @@ public partial class WorkspaceView
     {
         if (host.Kind != HostKind.Ssh) throw new NotSupportedException(L.T("This version of Elio cannot open this kind of connection."));
 
-        // As for a restored tab: nothing opens the browser by itself.
-        if (host.Localtonet && !asked && KnownSecret(host) is null) throw new OperationCanceledException(L.T("The connection to {0} needs approval in the browser.", host.Name));
-
         // When Start was pressed, passwords are fetched from a password manager and missing ones asked for, as when
         // a terminal is opened. A try to get a connection back goes on with what this window already has, like a
         // terminal's. Unless this window never logged in for the tunnel, because the one that did was closed since:

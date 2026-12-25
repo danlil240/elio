@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Avalonia.Threading;
 using Elio.Core;
-using Elio.Localtonet;
 using Elio.Sync;
 
 namespace Elio.UI;
@@ -11,10 +10,9 @@ public sealed class SyncCoordinator
 {
     private const string DataKeyName = "sync-key";
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan ProofMargin = TimeSpan.FromMinutes(2);
 
-    // Where Localtonet runs its copy of the open-source server. Anyone can point Elio at their own.
-    public static string DefaultServer => Environment.GetEnvironmentVariable("ELIO_SYNC_URL") is { Length: > 0 } custom ? custom : "https://sync.elio.sh";
+    // There is no server unless the user names one of their own, here or in the window that turns sync on.
+    public static string? DefaultServer => Environment.GetEnvironmentVariable("ELIO_SYNC_URL") is { Length: > 0 } custom ? custom : null;
 
     private readonly DispatcherTimer _settle = new() { Interval = Settle };
     private bool _applying;
@@ -23,7 +21,6 @@ public sealed class SyncCoordinator
 
     // Whether this run has already gone round once more to send this device's settings.
     private bool _sentSettings;
-    private (string Proof, DateTime Until, Uri Server)? _proof;
 
     public SyncCoordinator() => _settle.Tick += (_, _) =>
     {
@@ -41,13 +38,11 @@ public sealed class SyncCoordinator
     /// <summary>Takes the key from a device that already syncs, which is what unlocking with the password would have produced.</summary>
     public void SetDataKey(byte[] key) => AppServices.Vault.SetLocal(DataKeyName, Convert.ToBase64String(key));
 
-    /// <summary>On, unlocked, and with an account to prove who the user is.</summary>
     private const string AccountKeyName = "sync-account";
 
     /// <summary>
-    /// The key that says which store on the sync server is this user's, when they sync without an account. It is made up
-    /// on the first device and typed into the others, where it is called the sync code. Null when a Localtonet account
-    /// says who the user is instead.
+    /// The key that says which store on the sync server is this user's. It is made up on the first device and typed into
+    /// the others, where it is called the sync code. Null while sync was never set up.
     /// </summary>
     public string? AccountKey => AppServices.Vault.GetLocal(AccountKeyName);
 
@@ -60,8 +55,8 @@ public sealed class SyncCoordinator
     public static bool IsAccountKey(string? text) =>
         text is { Length: 68 } && text.StartsWith("esk_", StringComparison.Ordinal) && text.AsSpan(4).IndexOfAnyExcept("0123456789abcdef") < 0;
 
-    /// <summary>On, unlocked, and with something to say whose data it is: a sync code, or an account.</summary>
-    public bool IsOn => Server is not null && HasKey && (AccountKey is not null || AppServices.Localtonet.SignedIn);
+    /// <summary>On, unlocked, and with the sync code that says whose data it is.</summary>
+    public bool IsOn => Server is not null && HasKey && AccountKey is not null;
 
     public DateTime? LastSync { get; private set; }
 
@@ -101,33 +96,18 @@ public sealed class SyncCoordinator
     }
 
     /// <summary>
-    /// The server that carries shared terminals: the one chosen for sync, or the usual one when sync was never set up.
-    /// Sharing does not need sync to be on, only an account to say who is sharing.
+    /// The server that carries shared terminals: the one chosen for it, or the one chosen for sync. Null when the user
+    /// has named neither, and then no terminal is shared through a server. Sharing does not need sync to be on.
     /// </summary>
-    public Uri RelayServer =>
+    public Uri? RelayServer =>
         AppServices.Settings.ShareServer is { Length: > 0 } own && Uri.TryCreate(own, UriKind.Absolute, out Uri? chosen) && chosen.Scheme is "https" or "http" ? chosen
-        : Server ?? new Uri(DefaultServer);
-
-    /// <summary>Proves to a server who the user is, without telling it anything else about the account.</summary>
-    public async Task<string> ProofForAsync(Uri server, CancellationToken cancellation)
-    {
-        if (_proof is { } cached && cached.Server == server && cached.Until > DateTime.UtcNow) return cached.Proof;
-
-        string key = AppServices.Localtonet.Key ?? throw new LocaltonetSignedOutException();
-        IdentityResponse identity = await AppServices.Localtonet.Api.IssueIdentityAsync(key, server, cancellation);
-        _proof = (identity.Proof!, DateTime.UtcNow + TimeSpan.FromSeconds(identity.ExpiresInSeconds) - ProofMargin, server);
-        return identity.Proof!;
-    }
+        : Server ?? (DefaultServer is { } usual && Uri.TryCreate(usual, UriKind.Absolute, out Uri? named) ? named : null);
 
     public SyncEngine EngineFor(Uri server) => new(new SyncServerClient(server, ProofAsync), new AppLocal(this));
 
-    private async Task<string> ProofAsync(CancellationToken cancellation)
-    {
-        Uri server = Server ?? throw new InvalidOperationException(L.T("No sync server is set."));
-
-        // A sync code needs nobody's word for it: holding it is the proof.
-        return AccountKey ?? await ProofForAsync(server, cancellation);
-    }
+    // A sync code needs nobody's word for it: holding it is the proof.
+    private Task<string> ProofAsync(CancellationToken cancellation) =>
+        Task.FromResult(AccountKey ?? throw new InvalidOperationException(L.T("Sync is locked.")));
 
     public async Task SyncNowAsync()
     {
@@ -152,7 +132,7 @@ public sealed class SyncCoordinator
             }
             while (_again);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException or InvalidOperationException or LocaltonetSignedOutException or SyncConflictException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException or InvalidOperationException or SyncConflictException)
         {
             Report(L.T("Sync failed: {0}", ErrorText.Of(ex)));
         }

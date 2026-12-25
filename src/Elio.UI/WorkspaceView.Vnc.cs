@@ -10,7 +10,7 @@ using Elio.Core;
 namespace Elio.UI;
 
 // A desktop over VNC is shown the way a Remote Desktop session is. VNC encrypts nothing, so besides being a server of its
-// own it can be opened on an SSH server or a Localtonet device, whose connection then carries it.
+// own it can be opened on an SSH server, whose connection then carries it.
 public partial class WorkspaceView
 {
     // What is remembered of a server that asks for no password, in the place where others have the fingerprint of their
@@ -18,7 +18,7 @@ public partial class WorkspaceView
     // server.
     private const string NoPassword = "no password", NoPasswordThroughSsh = "no password, through SSH", AsksForPassword = "asks for a password";
 
-    /// <summary>Opens the desktop that a VNC server on this SSH server or Localtonet device shows.</summary>
+    /// <summary>Opens the desktop that a VNC server on this SSH server shows.</summary>
     public async Task OpenVncAsync(HostEntry host)
     {
         if (host.Kind != HostKind.Ssh || !await EnsureSecretsAsync(host)) return;
@@ -37,13 +37,12 @@ public partial class WorkspaceView
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
 
         // A restored tab asks for nothing by itself.
-        bool approval = host.Localtonet && KnownSecret(host) is null;
         bool ready = pane.Tunneled
-            ? VncLoginOf(host) is not null && !approval && !MissingSecrets(host).Any()
+            ? VncLoginOf(host) is not null && !MissingSecrets(host).Any()
             : KnownSecret(host) is not null || MayGoWithoutPassword(VncPlace(host, host.Port), throughSsh: false);
         if (interactive || ready) _ = ConnectVncAsync(pane, interactive, interactive ? VncLoginOf(host) : null);
         else pane.ShowStatus(
-            approval ? L.T("The connection to {0} needs approval in the browser.", host.Name) : L.T("A password is needed for {0}.", host.Name),
+            L.T("A password is needed for {0}.", host.Name),
             L.T("Connect"),
             () => _ = pane.Owner.ConnectVncAsync(pane, interactive: true));
         return pane;
@@ -218,7 +217,7 @@ public partial class WorkspaceView
     // Remembered under the computer's own name also where the way leads through SSH: the address connected to then says
     // nothing of it.
     private static SshEndpoint VncPlace(HostEntry host, int port) =>
-        new(host.Localtonet ? host.Address.Replace(' ', '-') + ".localtonet" : host.Address, port, host.User);
+        new(host.Address, port, host.User);
 
     // Whether it was agreed before that this server lets anyone in.
     private static bool MayGoWithoutPassword(SshEndpoint place, bool throughSsh) =>

@@ -6,8 +6,7 @@ To ask for something that is not here, or to say which of these matters to you, 
 
 ## Next
 
-- **A port published through Localtonet** from the list of port forwards, next to the forwards that go through your own servers.
-- **Windows packages.** An installer, signed builds (see the [code signing policy](README.md#code-signing-policy)) and winget.
+- **Windows packages.** An installer, signed builds and winget.
 
 ## Later
 

@@ -209,8 +209,8 @@ public sealed class HostKeyGateTests : TempDataDirectoryTest
     }
 
     /// <summary>
-    /// The private port a Localtonet link is reached through is held to one key that Localtonet recorded. No
-    /// certificate opens it, whoever signed it and whatever it names.
+    /// A private port that leads to one known server is held to the key recorded for that server. No certificate opens
+    /// it, whoever signed it and whatever it names.
     /// </summary>
     [Fact]
     public void ServerHeldToOneKeyGivenBeforehand_IsNotVouchedForByAnyAuthority()

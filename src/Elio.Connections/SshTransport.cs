@@ -43,7 +43,7 @@ public sealed record SshEndpoint(string Host, int Port, string User, string? Pas
 
     /// <summary>
     /// True where the address is not a name the user chose and the policy holds the server to one key it was given
-    /// beforehand, as on the private port a Localtonet link is reached through. No certificate authority is asked
+    /// beforehand, as on a private port that leads to one known server. No certificate authority is asked
     /// about such a server: a certificate vouches for a name, and here there is no name of the user's to vouch for,
     /// so only the key that was given may open the connection.
     /// </summary>

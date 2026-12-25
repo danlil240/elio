@@ -1,0 +1,8 @@
+<Project>
+  <!--
+    Avalonia's build package reports each compilation to its makers (a hashed project and computer name, the system, the
+    versions in use). Nobody who builds Elio was asked, so the target that does it is replaced by one that does nothing.
+    This file is read after the targets of the packages, and the last target of a name is the one that counts.
+  -->
+  <Target Name="AvaloniaStats" />
+</Project>

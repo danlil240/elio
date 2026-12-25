@@ -17,9 +17,8 @@ public static class McpRelayHost
     private static (Uri Server, string Key, string Secret)? _running;
     private static bool _started;
 
-    // Where Localtonet runs its copy of the open-source server. An address of its own and not the sync server's, so that it
-    // can be moved without every AI tool having to be given a new one.
-    public static string DefaultServer => Environment.GetEnvironmentVariable("ELIO_MCP_URL") is { Length: > 0 } custom ? custom : "https://mcp.elio.sh";
+    // There is no server unless the user names one of their own: here, in Settings, or for sync.
+    public static string? DefaultServer => Environment.GetEnvironmentVariable("ELIO_MCP_URL") is { Length: > 0 } custom ? custom : null;
 
     /// <summary>Whether AI tools can reach Elio this way right now.</summary>
     public static bool Connected
@@ -35,7 +34,7 @@ public static class McpRelayHost
     {
         get
         {
-            if (AppServices.Settings.McpRelayEnabled && ServerFor(AppServices.Settings.McpRelayServer) is null) return NotAServer;
+            if (AppServices.Settings.McpRelayEnabled && ServerFor(AppServices.Settings.McpRelayServer) is null) return ProblemWith(AppServices.Settings.McpRelayServer);
             lock (Gate) return _client?.Problem;
         }
     }
@@ -85,16 +84,16 @@ public static class McpRelayHost
     }
 
     /// <summary>
-    /// The server to use, given what is written in Settings for it: that one, or the sync server where the user runs their
-    /// own, since it does this too, or Elio's. Null if what is written is no address: using another server than the one
-    /// meant would hand it what was to stay with the user's own.
+    /// The server to use, given what is written in Settings for it: that one, or the user's sync server, since it does this
+    /// too. Null if there is neither, and if what is written is no address: using another server than the one meant would
+    /// hand it what was to stay with the user's own.
     /// </summary>
     public static Uri? ServerFor(string? chosen)
     {
         if (!string.IsNullOrWhiteSpace(chosen)) return IsServer(chosen, out Uri? own) ? own : null;
 
-        Uri? sync = AppServices.Sync.Server;
-        return sync is not null && sync != new Uri(SyncCoordinator.DefaultServer) && sync.Scheme is "https" or "http" ? sync : new Uri(DefaultServer);
+        if (AppServices.Sync.Server is { Scheme: "https" or "http" } sync) return sync;
+        return IsServer(DefaultServer, out Uri? usual) ? usual : null;
     }
 
     /// <summary>Whether text is the address of a server, as it is written in Settings. Without https:// or http:// it is taken to be https.</summary>
@@ -111,6 +110,9 @@ public static class McpRelayHost
 
     /// <summary>What to say about a server address that is none.</summary>
     public static string NotAServer => L.T("What is written for the server is not an address. It looks like https://elio.example.com.");
+
+    /// <summary>What to say when <see cref="ServerFor"/> finds no server: that none was named, or that what is written is none.</summary>
+    public static string ProblemWith(string? chosen) => string.IsNullOrWhiteSpace(chosen) ? L.T("Enter a valid server address.") : NotAServer;
 
     /// <summary>The address to give an AI tool. Null if there is no such server, or no secret yet and <paramref name="create"/> does not ask for one.</summary>
     public static string? Address(string? chosenServer, bool create) =>

@@ -19,7 +19,7 @@ public static class SshConfigExport
         text.Append("# Passwords and keys kept in Elio's vault are not in this file.\n");
 
         List<HostEntry> servers = library.Hosts
-            .Where(h => h.Kind == HostKind.Ssh && !h.Localtonet && h.Address.Length > 0)
+            .Where(h => h.Kind == HostKind.Ssh && h.Address.Length > 0)
             .OrderBy(h => h.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
         Dictionary<Guid, string> aliases = Aliases(servers);

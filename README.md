@@ -4,9 +4,9 @@
 
 **A fast, free and open-source terminal, SSH and remote desktop client for Windows, macOS, Linux, iOS and Android.**
 
-Elio is one native app on every platform. There is no Electron and no web view inside it: the terminal is drawn straight to the GPU, starts in a fraction of a second and stays responsive while a server floods it with output. Your servers, keys and snippets follow you between devices with end-to-end encrypted sync, and computers behind a router or firewall are one click away without opening a port. Beside the terminals it shows [the desktops](#remote-desktops) of Windows, Linux and Mac computers.
+Elio is one native app on every platform. There is no Electron and no web view inside it: the terminal is drawn straight to the GPU, starts in a fraction of a second and stays responsive while a server floods it with output. Your servers, keys and snippets follow you between devices with end-to-end encrypted sync. Beside the terminals it shows [the desktops](#remote-desktops) of Windows, Linux and Mac computers.
 
-Website: [elio.sh](https://elio.sh) · Android: [Elio on Google Play](https://play.google.com/store/apps/details?id=sh.elio.app)
+> **This is a fork of [localtonet/elio](https://github.com/localtonet/elio) that talks to nobody but the servers you name.** The Localtonet sign-in and its devices, the version check, the self-updater and the servers built in for sync, shared terminals and AI tools are taken out. [Privacy](#privacy) lists everything that can still leave your computer. The website, the store pages and the published releases are the original project's, and do have those things.
 
 ![The Elio window: the server list on the left with groups, local shells and snippets, and one tab split into three terminals](docs/screenshots/app-dark.webp)
 
@@ -14,11 +14,10 @@ Website: [elio.sh](https://elio.sh) · Android: [Elio on Google Play](https://pl
 
 - [Why Elio](#why-elio)
 - [Getting started](#getting-started)
-- [Features](#features): [Terminal](#terminal) · [Connections](#connections) · [Remote desktops](#remote-desktops) · [Servers](#servers) · [Many servers at once](#many-servers-at-once) · [Files](#files) · [Sharing a terminal](#sharing-a-terminal) · [Sync](#sync) · [Localtonet](#localtonet-optional) · [AI tools](#for-ai-tools) · [Plugins](#plugins) · [Languages](#languages) · [On a phone](#on-a-phone)
+- [Features](#features): [Terminal](#terminal) · [Connections](#connections) · [Remote desktops](#remote-desktops) · [Servers](#servers) · [Many servers at once](#many-servers-at-once) · [Files](#files) · [Sharing a terminal](#sharing-a-terminal) · [Sync](#sync) · [AI tools](#for-ai-tools) · [Plugins](#plugins) · [Languages](#languages) · [On a phone](#on-a-phone)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Security](#security)
 - [Privacy](#privacy)
-- [Code signing policy](#code-signing-policy)
 - [Building from source](#building-from-source)
 - [Running your own sync server](#running-your-own-sync-server)
 - [The website](#the-website)
@@ -28,27 +27,12 @@ Website: [elio.sh](https://elio.sh) · Android: [Elio on Google Play](https://pl
 ## Why Elio
 
 - **It feels instant.** The terminal engine is [libghostty-vt](https://ghostty.org), rendered with Skia and HarfBuzz. Output is pulled from the connection only as fast as the screen can take it, so `cat` on a huge file never freezes the window and Ctrl+C still answers at once.
-- **Sync is free and private.** Everything is encrypted on your device before it leaves. The sync server only ever stores ciphertext, and it is open source too: run your own with one Docker command.
-- **No ports to open.** Sign in with a [Localtonet](https://localtonet.com) account and your devices appear in the sidebar. Connections to them are end to end, even when both sides are behind NAT. This is optional: Elio works fully without it.
-- **Nothing is held back.** No paid tier inside the app, no account needed to use it, no telemetry.
+- **Sync is free and private.** Everything is encrypted on your device before it leaves. The sync server only ever stores ciphertext, and it is open source too: you run your own with one Docker command.
+- **Nothing is held back.** No paid tier inside the app, no account needed to use it, no telemetry, no version check.
 
 ## Getting started
 
-**Get Elio.** On Android, install it from [Google Play](https://play.google.com/store/apps/details?id=sh.elio.app); Google Play keeps it up to date. Builds for Windows, macOS, Linux and Android (an APK, for installing it yourself) are on the [releases page](https://github.com/localtonet/elio/releases/latest), each with its SHA-256 in `SHA256SUMS`. There is no build for iOS there yet: it has to be built and signed with your own Apple account. To build it yourself, see [Building from source](#building-from-source).
-
-**Or from a package manager.** Elio updates itself, so these only install it:
-
-```
-scoop bucket add localtonet https://github.com/localtonet/scoop-bucket && scoop install elio
-brew install --cask localtonet/tap/elio                     # macOS
-```
-
-<!--
-Not on winget yet, because the package cannot be submitted for now. When it can, put this line back at the top of the block above:
-winget install Localtonet.Elio                              # Windows
--->
-
-On Linux, install the `.deb` from the releases page, or download the `.AppImage`, make it executable (`chmod +x`) and run it, or unpack the `.tar.gz`.
+**Get Elio.** Build it, as described in [Building from source](#building-from-source). This fork publishes no builds, and the ones on the original project's releases page, its package managers and Google Play are the original Elio. A newer version is only ever there after you build one: Elio does not look for it.
 
 **First run.** The window opens with the server list on the left and four ways to begin in the middle: **Local shell**, **Add server**, **Import OpenSSH config** and **Command palette**.
 
@@ -142,7 +126,6 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 - **Summon key (Windows).** Set a key in Settings and it shows or hides the window from anywhere; optionally the window drops down from the top of the screen. With a summon key set, Elio also sits in the system tray.
 - **Shells that outlive the window.** With **Keep local shells running when Elio closes, and pick them up again**, local shells run in a small background process. Closing Elio, or replacing it with a newer version, leaves them running for the next window to pick up exactly where they were.
 - **Portable mode.** Create a folder named `data` beside the program and Elio keeps everything in it: settings, servers, downloads and logs. Carry it on a USB drive and nothing is left behind on the computer you plug it into. Saved passwords stay locked to the account that stored them, so another computer asks for them again.
-- **Updates.** When a newer version is out, a line above the terminals says so. **Update and restart** downloads it, checks it and swaps it in, and Elio comes back with your tabs; nothing is installed until you press it. **Check for updates** in the palette asks at once. Where Elio cannot replace itself, as when a package manager installed it or it runs from an AppImage, the line opens the download page instead. Only a release signed with Elio's own release key is installed: see [Security](#security).
 
 <img src="docs/screenshots/settings-dark.webp" alt="The Settings window: font, font size, light interface, ligatures, the cursor's shape, the opacity of the terminal's background and more" width="420">
 
@@ -201,7 +184,7 @@ A computer's desktop opens in a pane, next to your terminals: split it, keep it 
 
 ![A Linux desktop open in an Elio tab: the server list on the left, and a GNOME desktop with its file manager in the pane](docs/screenshots/desktop-linux-dark.webp)
 
-**Through SSH, with no port to open.** Right-click a server you reach by SSH, or one of your [Localtonet](#localtonet-optional) devices, and choose what to open. The desktop's traffic goes inside the SSH connection, so its port never needs to be open to the network.
+**Through SSH, with no port to open.** Right-click a server you reach by SSH, and choose what to open. The desktop's traffic goes inside the SSH connection, so its port never needs to be open to the network.
 
 | On the other computer | Choose | It needs |
 | --- | --- | --- |
@@ -305,9 +288,9 @@ Any terminal can be shared with a link and a password. Whoever opens the link in
 
 - **To share:** choose **Share this terminal / stop** (view only) or **Share and let others type / stop** from the palette or the pane's right-click menu. The link is copied to the clipboard and a password is shown; give the password another way, by phone or in a different chat. The pane's status line shows how many people are watching.
 - **To watch:** choose **Watch a shared terminal** from the palette and enter the link and the password.
-- The terminal is shared over the internet through the sync server, with no port opened on your computer and no account needed on either side. If the server cannot be reached, nothing is shared unless you then choose **Share on my network**: Elio asks first, and only on a yes listens on this computer's own network address, where anyone on the same network who has the link and the password can connect to it directly.
+- The terminal is shared through your own [sync server](#running-your-own-sync-server), with no port opened on your computer and no account needed on either side. If you have none, or it cannot be reached, nothing is shared unless you then choose **Share on my network**: Elio asks first, and only on a yes listens on this computer's own network address, where anyone on the same network who has the link and the password can connect to it directly.
 - Either way the stream is encrypted from end to end with a key made from the password, so the server in between carries bytes it cannot read, and sharing ends the moment you stop it.
-- A different relay can be set under **Server that passes shared terminals along** in Settings.
+- The server is the one you sync with, unless you set another under **Server that passes shared terminals along** in Settings.
 
 ### Sync
 
@@ -316,22 +299,10 @@ Sync keeps your servers, groups, snippets, workspaces, identities and known host
 - **End-to-end encrypted.** The key is derived from your password with Argon2id on your device. A recovery key, shown once when sync is started, protects you from a forgotten password. The server stores ciphertext and nothing else.
 - **No account needed.** The first device makes a **sync code**; the others take the code and your password.
 - **Adding a device takes a code, not the password.** Under **Add another device** the Sync window shows a one-time code and the same thing as a QR code. Type the code on the other device, or on a phone choose **Scan QR code** (the phone's own camera works too), and the device is added without the password being asked: the code carries the key, works once, and lasts ten minutes.
-- **Or sign in with Localtonet**, and the account says whose data it is: there is no code to type at all.
 - **Changes merge per item**, so editing on two devices at once loses nothing. A device that was switched off catches up the next time it opens.
 - **How Elio looks can follow you too.** Tick **Also sync how Elio looks** in the Sync window, on each device that should take part: the terminal's theme and the one for a light system, the light interface, the language, the font and its ligatures, the cursor's shape and whether it blinks, copy on select, paste with right click, keeping the tabs of a repository together, the suggestions and colors of the command line, line wrapping in the editor, hidden files, and the words you have colored. The first device to turn it on gives its settings, a device that turns it on later takes them, and after that the newest change of each setting wins. Sizes, the opacity of the background, shortcuts, the words Elio watches the output for, everything about AI tools and whatever else decides what may run or connect stay on each device, and are never synced.
 
-To turn it on, open **Sync** from the sidebar or the palette. The window asks one question first: **This is my first device**, **I already sync on another device**, or **Sign in with Localtonet first**. The first device chooses a password of at least ten characters and is shown the recovery key once. After that the same window shows the state of sync and offers **Add another device**, **Sync now**, **Change password** and **Turn off on this device**. After signing in with Localtonet, Elio offers to turn sync on for that account. The server address can be your own: see [Running your own sync server](#running-your-own-sync-server).
-
-<img src="docs/screenshots/sync-dark.webp" alt="The Sync window before sync is on: what it does in three lines, and three ways to begin: This is my first device, I already sync on another device, and Sign in with Localtonet first" width="420">
-
-### Localtonet (optional)
-
-[Localtonet](https://localtonet.com) reaches computers behind a router or firewall without opening a port. Elio does everything else on this page without it; signing in only adds your Localtonet devices to the sidebar.
-
-- Run `localtonet --terminal enable` on a computer, press **Sign in with Localtonet** in the sidebar, and approve in the browser after checking that both show the same code. The computer appears in the list with its online state, and connects like any other server, files and [its desktop](#remote-desktops) included.
-- **Several accounts** can be signed in at once (**Add another Localtonet account**).
-- **Access keys.** Opening a shell on a device takes your approval in the browser each time, or that device's access key. **Get access keys for all devices…** asks Localtonet for a key for every device in one approved step, for one, two, five or ten years, and keeps them in the vault, so connecting no longer asks. A device added later has no key yet: after you approve a connection to it, Elio offers to get the keys. A key can also be entered or deleted for a single device from its right-click menu.
-- **Edit** in a device's right-click menu gives it a name of your own and decides whether AI tools may run commands on it (see below). Both are kept on this computer only: Localtonet is not told, and still knows the device by its own name, which is what connecting asks for. Clearing the name goes back to Localtonet's.
+To turn it on, open **Sync** from the sidebar or the palette. The window asks one question first: **This is my first device** or **I already sync on another device**. The first device takes the address of your sync server, chooses a password of at least ten characters and is shown the recovery key once. After that the same window shows the state of sync and offers **Add another device**, **Sync now**, **Change password** and **Turn off on this device**. There is no server built in: see [Running your own sync server](#running-your-own-sync-server).
 
 ### For AI tools
 
@@ -339,16 +310,16 @@ Elio is also a [Model Context Protocol](https://modelcontextprotocol.io) server.
 
 | Tool | What it does |
 | --- | --- |
-| `list_servers` | Lists the servers saved in Elio and your Localtonet devices: name, kind, address, user, group and tags. Never passwords or keys |
-| `run_command` | Runs one command over SSH on a saved server or a Localtonet device and returns its exit code and output |
+| `list_servers` | Lists the servers saved in Elio: name, kind, address, user, group and tags. Never passwords or keys |
+| `run_command` | Runs one command over SSH on a saved server and returns its exit code and output |
 | `read_file` | Reads the first 64 KB of a file on such a server (`head -c`), and is marked read-only for the AI tool |
 | `list_directory` | Lists a folder on such a server (`ls -la`), and is marked read-only for the AI tool |
 | `upload_file` | Sends one file from this computer to such a server over SFTP, and says how many bytes arrived |
 | `download_file` | Saves one file from such a server on this computer over SFTP |
 
-`read_file` and `list_directory` run as commands too, with the same permissions, limits and log as `run_command`, on servers with a POSIX shell. `run_command` is off until you tick **Let AI tools connected with "elio --mcp" run commands on your servers** in Settings, and then works only on the servers where you have also ticked **AI tools may run commands on this server** (edit the server, under **Advanced**; for a Localtonet device, **Edit** in its right-click menu). Even then it only works on servers you have already connected to from Elio yourself, so that their host key is trusted and their credentials are in the vault. A Localtonet device needs its access key saved in the vault instead, because an AI tool cannot approve a connection in the browser; without one the command is refused, and a key that has lapsed is reported the same way. A saved password that a server has turned down is not sent again for 15 minutes, however often the tool tries, because servers lock an account after a few wrong ones; the tool is told so, and one you save in the meantime is used at once. A command may run for two minutes, and output beyond 64 KB is cut. Every command that is run is written to `mcp-commands.log` in Elio's data folder, with the time, the server and how it ended.
+`read_file` and `list_directory` run as commands too, with the same permissions, limits and log as `run_command`, on servers with a POSIX shell. `run_command` is off until you tick **Let AI tools connected with "elio --mcp" run commands on your servers** in Settings, and then works only on the servers where you have also ticked **AI tools may run commands on this server** (edit the server, under **Advanced**). Even then it only works on servers you have already connected to from Elio yourself, so that their host key is trusted and their credentials are in the vault. A Localtonet device needs its access key saved in the vault instead, because an AI tool cannot approve a connection in the browser; without one the command is refused, and a key that has lapsed is reported the same way. A saved password that a server has turned down is not sent again for 15 minutes, however often the tool tries, because servers lock an account after a few wrong ones; the tool is told so, and one you save in the meantime is used at once. A command may run for two minutes, and output beyond 64 KB is cut. Every command that is run is written to `mcp-commands.log` in Elio's data folder, with the time, the server and how it ended.
 
-`upload_file` and `download_file` move one file between this computer and a server, over SFTP. They are allowed the same two ways as commands, but apart from them: tick **Let AI tools connected with "elio --mcp" send files from this computer to your servers and save files from them here** in Settings, and then **AI tools may send and receive files on this server** on each server where it should work (edit the server, under **Advanced**, below the box for commands; for a Localtonet device, **Edit** in its right-click menu). Allowing commands does not allow files, and allowing files does not allow commands. As for commands, they only reach servers you have already connected to from Elio yourself, and a Localtonet device needs its access key saved. They reach this computer's own files and not only what is on the server: once they are on, an AI tool can send any file you can read to a server you have allowed, and save a file wherever you can write, so turn them on only for tools you trust with your files. They take only complete paths on this computer (a relative path would depend on where the tool was started, and a network path would make Windows sign in to another computer), never one in Elio's own data folder, where what a tool may do is written down next to your servers and the vault, and never replace a file that is already there unless the call says `overwrite` is true. A file is written under a temporary name and swapped in at the end, so a transfer that fails leaves what was there alone, and asking again picks one that was cut short up where it stopped. A path on the server can start with `~` for the home folder, and a folder (or a path ending in `/`) gets the file under its own name; a path on this computer that is a folder does the same, and folders that are missing are made. One file at a time, up to ten minutes. Each transfer is written to the same log and shown in the same column as a command, as `upload <path> -> <path>` or `download <path> -> <path>`.
+`upload_file` and `download_file` move one file between this computer and a server, over SFTP. They are allowed the same two ways as commands, but apart from them: tick **Let AI tools connected with "elio --mcp" send files from this computer to your servers and save files from them here** in Settings, and then **AI tools may send and receive files on this server** on each server where it should work (edit the server, under **Advanced**, below the box for commands). Allowing commands does not allow files, and allowing files does not allow commands. As for commands, they only reach servers you have already connected to from Elio yourself, and a Localtonet device needs its access key saved. They reach this computer's own files and not only what is on the server: once they are on, an AI tool can send any file you can read to a server you have allowed, and save a file wherever you can write, so turn them on only for tools you trust with your files. They take only complete paths on this computer (a relative path would depend on where the tool was started, and a network path would make Windows sign in to another computer), never one in Elio's own data folder, where what a tool may do is written down next to your servers and the vault, and never replace a file that is already there unless the call says `overwrite` is true. A file is written under a temporary name and swapped in at the end, so a transfer that fails leaves what was there alone, and asking again picks one that was cut short up where it stopped. A path on the server can start with `~` for the home folder, and a folder (or a path ending in `/`) gets the file under its own name; a path on this computer that is a folder does the same, and folders that are missing are made. One file at a time, up to ten minutes. Each transfer is written to the same log and shown in the same column as a command, as `upload <path> -> <path>` or `download <path> -> <path>`.
 
 With `elio --mcp` the tool runs in a process of its own, but the window you have open tells you about it. A line above the terminals says which command ran on which server, and **Show all** (or **Commands run by AI tools** in the palette) opens a column beside the terminals where every command appears as it starts, with its exit code, how long it took and what it printed. For that column the commands and their output are kept in `mcp-activity.jsonl` in the data folder, at most 32 KB for each command and about 1 MB in all; **Clear** in the column deletes the file. The server form says so when you allow a server while the switch in Settings is still off, and can turn that on with it.
 
@@ -381,9 +352,9 @@ An AI tool that runs somewhere else cannot start `elio --mcp` on your device. Th
 
 One box more is needed on each server it should reach: **Also for AI tools that connect from elsewhere, such as Claude on the web**, below the boxes for commands and files. It is off everywhere at first, so a server you allowed for `elio --mcp` is not opened to the internet by turning this on. A tool that connects from elsewhere is told of no other servers.
 
-**Through a server.** Tick **Let AI tools that run elsewhere, such as Claude on the web, reach Elio through a server while it is open**. Elio then connects out to `mcp.elio.sh` and stays connected, so there is no port to open, no tunnel to set up and no account to make. Settings shows the address to give the tool, `https://mcp.elio.sh/mcp/<device>/<secret>`, and whether Elio is connected. **Connect an AI tool** gives it in the form your tool takes. A tool that can send headers gets the address without the secret, and sends `Authorization: Bearer <secret>` instead: addresses end up in logs and histories more easily than headers. A tool that cannot, such as ChatGPT or grok.com, gets the one address with the secret in it.
+**Through a server.** Tick **Let AI tools that run elsewhere, such as Claude on the web, reach Elio through a server while it is open**. Elio then connects out to your own [sync server](#running-your-own-sync-server), or to the server written below the switch, and stays connected, so there is no port to open and no tunnel to set up. With neither, nothing is connected to. Settings shows the address to give the tool, `https://sync.example.com/mcp/<device>/<secret>`, and whether Elio is connected. **Connect an AI tool** gives it in the form your tool takes. A tool that can send headers gets the address without the secret, and sends `Authorization: Bearer <secret>` instead: addresses end up in logs and histories more easily than headers. A tool that cannot, such as ChatGPT or grok.com, gets the one address with the secret in it.
 
-- **This way is not end-to-end encrypted.** The AI tool speaks HTTPS to the server, and the server passes the messages on over another encrypted connection, so whoever runs the server could read them: the commands, what they print, and what `read_file` returns. Elio's server stores none of it and logs neither the messages nor the addresses, but you have to take our word for that. If you would rather not, run the [sync server](#running-your-own-sync-server) yourself: it does this too, and Elio uses it by itself once you sync with it. Or write another server's address below the switch.
+- **This way is not end-to-end encrypted.** The AI tool speaks HTTPS to the server, and the server passes the messages on over another encrypted connection, so whoever runs the server could read them: the commands, what they print, and what `read_file` returns. So use one that you run.
 - **The secret** is 64 random characters made on this device and kept in its vault, never synced. Whoever has the address can do whatever you have allowed, so keep it as you would a password. **New secret** replaces it, and the old address stops working at once. The server knows only a hash of it, and turns a request without it away before the device hears of it. Elio checks it again itself.
 - **On Android**, a notification shows for as long as this is on, and keeps Elio running when you leave it or turn the screen off. **Turn off** in the notification ends it. After the phone restarts, open Elio once. **iOS** has nothing like it and stops Elio soon after you leave it, so there it works only while Elio is in front.
 
@@ -472,15 +443,10 @@ A few keys belong to the terminal itself: the right arrow accepts a suggestion a
 - A remote desktop opened through SSH travels inside that connection, after the server's key was checked. A directly reached Remote Desktop server's certificate is pinned on first use, like a host key. The helper for a Mac's screen listens on the Mac's loopback only and needs a token written over SSH.
 - A VNC server reached directly is neither encrypted nor able to prove who it is. Through SSH its desktop travels inside that connection, and the VNC server can listen on the computer alone.
 - The password for `sudo` is given to `sudo` alone, on its input and only when it says that it needs one. The names of files reach the server's shell as quoted arguments, so nothing in a name is run.
-- Connections to Localtonet devices go end to end, and the device's key is checked against the one recorded when it was paired.
-- The key Elio receives from Localtonet can only list devices and prove your identity to the sync server. It cannot open a shell, and it can be revoked from your Localtonet account at any time.
-- Opening a shell on a device takes that device's access key, or your approval in the browser. Elio can fetch an access key for every device in one go, for as long as you choose, and that request too has to be approved in the browser with your second factor. The keys stay in the vault on your computer and can be revoked from each device's page.
 - Plugins and AI tools never receive passwords or keys. An AI tool can run commands only where you allowed it twice, in Settings and on the server, and one that connects from elsewhere only where you allowed that too. What it ran is shown in the window and written to a log.
 - On a phone, Elio can be locked behind the device's fingerprint, face or passcode.
-- No telemetry. Passwords and keys are never written to logs.
+- No telemetry, no version check and no self-updating: Elio makes no request that you did not ask for. `NoOutsideServersTests` fails when the address (URL) of an outside server is written into the code. Passwords and keys are never written to logs.
 - When Elio fails, a report is written to its logs folder on your computer and you are told at the next start. It is never sent anywhere.
-- The only request Elio makes on its own is a version check: on a computer, at most once every six hours, it asks GitHub for the latest release and tells you if there is a newer one. Nothing about you or your servers is sent, and **Check for new versions when Elio starts** in Settings turns it off.
-- Updates are installed only when you press **Update and restart**, and only if they come from us. Each release carries a manifest (`update.json`) that lists its version and the SHA-256 of every file, signed with ECDSA (P-256) by a key that exists only in the release workflow's secrets. Elio checks the signature against the public keys built into the program ([`update-keys.txt`](src/Elio.Core/update-keys.txt)), the manifest against the version it was told about, and the downloaded file against the manifest, before it replaces anything. A file someone swapped on the releases page, or an older signed release served again, is refused. A copy built without a key in that file never installs anything by itself.
 
 Found a security problem? [SECURITY.md](SECURITY.md) says how to report it privately.
 
@@ -488,26 +454,12 @@ Found a security problem? [SECURITY.md](SECURITY.md) says how to report it priva
 
 Elio has no telemetry, no analytics, no crash reports sent anywhere (a report of a failure is only written on your own computer) and no account of its own. Your servers, passwords, keys and settings stay on your device. Apart from the servers you connect to, it talks to the network only in these cases:
 
-- **The version check** (computers only): at most once every six hours it asks GitHub for the latest release. Nothing about you or your servers is sent, and **Check for new versions when Elio starts** in Settings turns it off.
-- **Updating**, when you press **Update and restart**: Elio downloads that release's files from github.com. Nothing about you or your servers is sent.
-- **Sync**, if you turn it on: encrypted on your device first, so the sync server stores ciphertext it cannot read.
-- **Shared terminals**, if you share one: encrypted from end to end, passed along by the sync server.
-- **Localtonet**, if you sign in, and **cloud imports**, when you run one: the account or token goes to that provider only.
-- **AI tools**, if you allow them: they see server names, never passwords or keys. If you let tools that run elsewhere in through a server, what passes between them and Elio goes through `mcp.elio.sh` or a server of your own, which could read it. Ours does not store or log it.
-
-The full policy, including what the phone apps ask the device for, is at [elio.sh/privacy.html](https://elio.sh/privacy.html) (source: [web/Elio.Web/wwwroot/privacy.html](web/Elio.Web/wwwroot/privacy.html)).
-
-## Code signing policy
-
-Elio's Windows program is signed with a code signing certificate, so that Windows can show who published it. Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-> **Not signed yet.** This is the policy that applies once SignPath Foundation has accepted the project. Until then Windows builds are unsigned, and Windows may warn before it runs one. Every release lists its SHA-256 in `SHA256SUMS`.
-
-- **Committers and reviewers:** the [members of the localtonet organization](https://github.com/orgs/localtonet/people). Every change from someone who is not a committer is reviewed before it is merged.
-- **Approvers:** the [owners of the organization](https://github.com/orgs/localtonet/people?query=role%3Aowner). Each release has to be approved by one of them before it is signed.
-- **Privacy policy:** see [Privacy](#privacy) above.
-
-Only files built by [the release workflow](.github/workflows/release.yml) from the source in this repository are signed. Elio does not transfer any information to other networked systems unless you turn a feature on, apart from the version check described above.
+- **Sync**, if you turn it on with a server of your own: encrypted on your device first, so the server stores ciphertext it cannot read.
+- **Shared terminals**, if you share one: encrypted from end to end, passed along by your own server, or on your network if you say yes to that.
+- **Cloud imports**, when you run one: the token goes to that provider only (AWS, DigitalOcean, Hetzner, Linode, Vultr, Tailscale or your own Proxmox). Azure and Google Cloud are asked through their own `az` and `gcloud` programs.
+- **Links**, when you open one: your browser does.
+- **Plugins**, if you install any: a plugin is a program of its own, and does what its author wrote.
+- **AI tools**, if you allow them: they see server names, never passwords or keys. If you let tools that run elsewhere in through a server, what passes between them and Elio goes through the server you named, which could read it.
 
 ## Building from source
 
@@ -536,6 +488,8 @@ dotnet run --project src/Elio.Desktop
 ```
 
 The whole solution, which also needs the `android` and `ios` workloads:
+
+The .NET SDK reports its use to Microsoft unless `DOTNET_CLI_TELEMETRY_OPTOUT=1` is set in the environment before it runs, so set that first. Avalonia's build package has telemetry of its own, which [Directory.Build.targets](Directory.Build.targets) switches off.
 
 ```bash
 dotnet build Elio.sln
@@ -586,20 +540,17 @@ On Windows this needs the Visual Studio C++ build tools.
 
 Pushing a tag such as `v1.2.3` runs `.github/workflows/release.yml`, which rebuilds libghostty-vt from source, builds Elio for Windows (x64 and ARM64), Linux (x64 and arm64, each as a tar.gz, a .deb and an AppImage), macOS (Apple silicon and Intel, as `Elio.app`) and Android, and publishes them on the releases page with a `SHA256SUMS` file. The Windows builds carry the helper for a Mac's screen, built first on a Mac and signed with the `MACOS_*` certificate. A tag with a hyphen, such as `v1.2.3-beta.1`, becomes a pre-release. The Android package is signed with the key in the repository's `ANDROID_KEYSTORE_*` secrets, which the workflow file describes. When the `IOS_*` and `APP_STORE_CONNECT_*` secrets that the workflow file lists are set, the iPhone and iPad app is also signed and sent to TestFlight; without them that step is skipped.
 
-**Updates from inside the app.** A release that copies of Elio can install themselves from also carries `update.json` and `update.json.sig`. The workflow writes them with `build/update-manifest.sh` and signs them with the private key in the repository secret `UPDATE_SIGNING_KEY`; the matching public key is in `src/Elio.Core/update-keys.txt`, built into every copy. Make the key pair once with `sh build/update-key.sh <where to write the private key>`, put the private key in the secret, keep a copy somewhere safe, and commit the public key. Without the secret a release is still published, and copies of Elio only announce it. Only the Windows zips, the macOS zips and the Linux tar.gz files are installed from, each copy from the one built for its own system and processor, so a copy on Windows on ARM takes the ARM64 zip and never the x64 one. A .deb, which belongs to the package manager, an AppImage and the Android package are not installed from: copies installed that way only announce a release. A pre-release is announced to nobody and installed by nobody.
-
 ### Environment variables
 
 | Variable | Effect |
 | --- | --- |
 | `ELIO_DATA_DIR` | Settings, the vault, downloads and logs are kept in this folder |
-| `ELIO_LOCALTONET_URL` | The Localtonet address. Defaults to `https://localtonet.com` |
-| `ELIO_SYNC_URL` | The sync server offered when sync is first set up |
+| `ELIO_SYNC_URL` | The sync server offered when sync is first set up. None is offered without it |
 | `ELIO_MCP_URL` | The server that passes AI tools along when none is written in Settings and you run no sync server of your own |
 
 ## Running your own sync server
 
-The server stores only encrypted data in SQLite; the key that decrypts it never reaches it. An app says whose data it is with a sync code: a long random key it made up on the first device, which you type into the others. No account is needed. Signed in with Localtonet, the account says it instead, with a short-lived proof issued for that server's address and nobody else's, and there is no code to carry.
+The server stores only encrypted data in SQLite; the key that decrypts it never reaches it. An app says whose data it is with a sync code: a long random key it made up on the first device, which you type into the others. No account is needed.
 
 From the repository root:
 
@@ -623,19 +574,18 @@ The container listens on plain HTTP on port 8080, so put a reverse proxy with HT
 
 | Setting | Meaning |
 | --- | --- |
-| `Sync__PublicUrl` | Required. The address clients use. Identity proofs are accepted for this address only |
-| `Sync__Localtonet` | Where proofs are verified. Defaults to `https://localtonet.com`; leave empty to turn Localtonet sign-in off |
-| `Sync__StaticTokens` | For running without Localtonet: `token=account` pairs separated by semicolons |
+| `Sync__PublicUrl` | Required. The address clients use |
+| `Sync__StaticTokens` | `token=account` pairs, for clients that bring a token instead of a sync code, separated by semicolons |
 | `Sync__Database` | The SQLite file. `/data/sync.db` in the container |
 | `Sync__MaxBytes` | How much one account may store. The encrypted library and keyring arrive as base64 text, so together they may be up to twice this many characters. Defaults to 4 MB |
 | `Sync__MaxVaults` | How many stores of data the server keeps, for everyone together. Defaults to 100000 |
 | `Sync__VaultIdleDays` | Stores not read or written for this many days are removed. Defaults to 0, which keeps them for ever |
 | `Sync__BehindProxy` | `true` when a reverse proxy is in front and passes `X-Forwarded-For` |
 | `Sync__TrustedProxies` | The proxy's addresses or networks, separated by commas. Only these are believed about who a request came from. Empty believes anyone |
-| `Sync__AccountsWithoutSignIn` | `false` takes only signed-in accounts and static tokens, no sync codes |
+| `Sync__AccountsWithoutSignIn` | `false` takes only static tokens, no sync codes |
 | `Sync__NewAccountsPerDay` | How many new stores one address may start in a day with sync codes. Defaults to 10 |
 | `Sync__ShareRelay` | `false` turns off passing shared terminals along |
-| `Sync__ShareWithoutAccount` | `false` lets only signed-in accounts share terminals through the server |
+| `Sync__ShareWithoutAccount` | `false` lets only accounts share terminals through the server |
 | `Sync__ShareRoomsPerAccount` | How many terminals one account may share at a time. Defaults to 4 |
 | `Sync__ShareViewersPerRoom` | How many people may watch one shared terminal at a time. Defaults to 16 |
 | `Sync__McpRelay` | `false` turns off passing AI tools along |
@@ -662,7 +612,6 @@ Publishing it is described in [web/README.md](web/README.md).
 | `src/Elio.Core` | The server library, vault, settings and translations |
 | `src/Elio.Rdp` | Remote Desktop sessions, over IronRDP |
 | `src/Elio.MacHost` | The helper that shows a Mac's screen, in Swift |
-| `src/Elio.Localtonet` | Localtonet sign-in, the device list and connections to devices |
 | `src/Elio.Sync` | The end-to-end encrypted sync client |
 | `src/Elio.UI` | The interface, shared by every platform |
 | `src/Elio.Desktop`, `src/Elio.Android`, `src/Elio.iOS` | The platform heads |

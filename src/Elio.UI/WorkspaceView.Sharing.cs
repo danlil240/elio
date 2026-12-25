@@ -7,7 +7,6 @@ using Avalonia.Media.Imaging;
 using Avalonia.Input.Platform;
 using Elio.Connections;
 using Elio.Core;
-using Elio.Localtonet;
 using Elio.Terminal;
 
 namespace Elio.UI;
@@ -45,24 +44,23 @@ public sealed partial class WorkspaceView
             : L.T("Anyone who has the link and the password will see this terminal, until you stop sharing.");
         if (!await _dialogs.ConfirmAsync(L.T("Share this terminal"), reach, L.T("Share"))) return;
 
-        // The terminal goes out through the sync server, so nothing is opened on this computer and the other person can
-        // be anywhere. An account is not needed for that: when there is one it only says whose share this is. If the
-        // server cannot be used, nothing is shared unless the user then chooses the network this computer is on: opening
-        // a port to it is not what was asked for, so it is asked for.
+        // Where the user has a server of their own for it, the terminal goes out through that, so nothing is opened on this
+        // computer and the other person can be anywhere. If there is none, or it cannot be used, nothing is shared unless
+        // the user then chooses the network this computer is on: opening a port to it is not what was asked for, so it is
+        // asked for.
         string link;
         try
         {
+            Uri server = AppServices.Sync.RelayServer ?? throw new InvalidOperationException(L.T("No sync server is set."));
             share.Start(IPAddress.Loopback, 0, allowInput);
-            Uri server = AppServices.Sync.RelayServer;
-            Func<CancellationToken, Task<string>>? proof = AppServices.Localtonet.SignedIn ? cancellation => AppServices.Sync.ProofForAsync(server, cancellation) : null;
-            ShareRelayHost relay = await ShareRelayHost.StartAsync(server, proof, share.Port, CancellationToken.None);
+            ShareRelayHost relay = await ShareRelayHost.StartAsync(server, null, share.Port, CancellationToken.None);
             pane.Relay = relay;
 
             // The relay going away ends the sharing, or the bar would go on saying it is shared.
             relay.Closed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = StopSharingAsync(pane));
             link = relay.Link;
         }
-        catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or HttpRequestException or System.Net.WebSockets.WebSocketException or TaskCanceledException or LocaltonetSignedOutException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or HttpRequestException or System.Net.WebSockets.WebSocketException or TaskCanceledException or ArgumentException)
         {
             await StopSharingAsync(pane);
             string question = L.T("The sync server could not be reached: {0}\n\nShare on your own network instead? Anyone on the same network who has the link and the password can then connect to this computer directly.", ErrorText.Of(ex));

@@ -257,36 +257,6 @@ public sealed class VaultWindowTests : IDisposable
     });
 
     [Fact]
-    public void LocaltonetDevices_StayWhileThereIsNoKeyToAskForThemWith() => _app.Run(window =>
-    {
-        // What the user decided about them, their names and what AI tools may do there, is in this list and nowhere else.
-        JsonFileStore<LocaltonetCache> store = Stores.Localtonet();
-        store.Save(new LocaltonetCache { Devices = [new HostEntry { Name = "Mum's laptop", Address = "DESKTOP-1A2B", Localtonet = true, LocaltonetAccountId = string.Empty, AllowMcpCommands = true }] });
-        AppServices.Settings.LocaltonetAccounts.Add(new LocaltonetLogin { Email = "me@example.invalid" });
-        try
-        {
-            // At a start the list is asked for before the password has been typed.
-            SetPassword(window, First);
-            WindowDriver.ShutTheVault();
-            var account = new LocaltonetAccount();
-            account.RefreshAsync().GetAwaiter().GetResult();
-            Assert.Equal("Mum's laptop", Assert.Single(account.Devices).Name);
-
-            // The vault is open and has no key: it was started empty, and the user has yet to sign in again.
-            Open(window, First);
-            account.RefreshAsync().GetAwaiter().GetResult();
-            Assert.Equal("Mum's laptop", Assert.Single(account.Devices).Name);
-            Assert.True(Assert.Single(store.Load().Devices).AllowMcpCommands);
-        }
-        finally
-        {
-            AppServices.Settings.LocaltonetAccounts.Clear();
-            AppServices.SaveSettings();
-            store.Save(new LocaltonetCache());
-        }
-    });
-
-    [Fact]
     public void AiToolsOverHttp_GetInWithTheirSecret_OnceTheVaultIsOpen() => _app.Run(window =>
     {
         int port;

@@ -164,8 +164,6 @@ public sealed class RemoteDockerContainersTests
         server.AllowMcpCommands = true;
         server.ForwardX11 = true;
         server.Directory = "/srv";
-        server.Localtonet = true;
-        server.LocaltonetAccountId = "account";
 
         HostEntry copy = HostCopy.Of(server);
 

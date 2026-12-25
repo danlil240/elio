@@ -100,7 +100,7 @@ public static class MacScreenLauncher
         }
     }
 
-    // Written through a command on the same connection: the way to a Localtonet device carries only one, so file
+    // Written through a command on the same connection: a way there may carry only one, so file
     // transfer, which would take another, is not used.
     private static async Task UploadAsync(SshChain chain, byte[] content, string path, CancellationToken cancellation)
     {

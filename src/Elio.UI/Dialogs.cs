@@ -1062,7 +1062,7 @@ public sealed partial class DialogHost : Panel
         var lightTheme = new ComboBox { ItemsSource = themes, SelectedIndex = Math.Max(0, themes.IndexOf(settings.LightTheme)), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "light-theme" };
         CheckBox groupTabs = Check(L.T("Keep tabs of the same repository together"), settings.GroupTabsByRepository, "group-tabs");
         TextBox shareServer = Input(settings.ShareServer, tag: "share-server");
-        shareServer.PlaceholderText = AppServices.Sync.RelayServer.ToString();
+        shareServer.PlaceholderText = AppServices.Sync.RelayServer?.ToString();
         CheckBox keepShells = Check(L.T("Keep local shells running when Elio closes, and pick them up again"), settings.KeepShellsRunning, "keep-shells");
         CheckBox suggestions = Check(L.T("Suggest commands typed before while typing (Right arrow accepts, Alt with Up or Down chooses)"), settings.SuggestCommands, "suggestions");
         CheckBox seedSuggestions = Check(L.T("Start suggestions from the shell's own history file"), settings.SeedSuggestionsFromShellHistory, "seed-suggestions");
@@ -1071,9 +1071,6 @@ public sealed partial class DialogHost : Panel
         TextBox editor = Input(settings.EditorCommand, tag: "editor");
         editor.PlaceholderText = L.T("A program's path or name, such as {0} or {1}", "code", @"C:\Program Files\Notepad++\notepad++.exe");
 
-        // A phone gets its versions from the store, so nothing is asked there and there is nothing to turn off.
-        CheckBox updates = Check(L.T("Check for new versions when Elio starts"), settings.CheckForUpdates, "updates");
-        updates.IsVisible = !AppServices.MobileLayout;
         Vault vault = AppServices.Vault;
         // A vault with a password of its own is not put behind Windows Hello as well: one lock at a time.
         bool helloOffered = OperatingSystem.IsWindows() && vault.HelloSupported && !vault.PasswordEnabled && (vault.HelloEnabled || WindowsHelloProtector.IsAvailable());
@@ -1145,7 +1142,6 @@ public sealed partial class DialogHost : Panel
             settings.HighlightCommands = highlightCommands.IsChecked == true;
             settings.HighlightUnknownCommands = highlightUnknown.IsChecked == true;
             settings.EditorCommand = (editor.Text ?? string.Empty).Trim();
-            settings.CheckForUpdates = updates.IsChecked == true;
             if (helloOffered && (hello.IsChecked == true) != vault.HelloEnabled) _ = ChangeHelloAsync(vault, hello.IsChecked == true);
             if (lockApp.IsVisible && (lockApp.IsChecked == true) != settings.LockApp) _ = ChangeLockAsync(lockApp.IsChecked == true);
             if ((earlierStates.IsChecked == true) != settings.KeepEarlierStates) _ = ChangeEarlierStatesAsync(earlierStates.IsChecked == true);
@@ -1167,7 +1163,7 @@ public sealed partial class DialogHost : Panel
         };
         cancel.Click += (_, _) => result.TrySetResult(false);
 
-        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, confirmClose, keepConnections, systemNotifications, updates, copy, paste, groupTabs, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, hello, lockApp, earlierStates, openLinks, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
+        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", AppVersion.Text), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, confirmClose, keepConnections, systemNotifications, copy, paste, groupTabs, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, hello, lockApp, earlierStates, openLinks, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
     });
 
     /// <summary>
@@ -1188,7 +1184,7 @@ public sealed partial class DialogHost : Panel
 
             // What is connected now says nothing about a server that was only just written here.
             bool saved = AppServices.Settings.McpRelayEnabled && written == McpRelayHost.ServerFor(AppServices.Settings.McpRelayServer);
-            string? problem = written is null ? McpRelayHost.NotAServer : saved ? McpRelayHost.Problem : null;
+            string? problem = written is null ? McpRelayHost.ProblemWith(server.Text) : saved ? McpRelayHost.Problem : null;
             status.Text = problem
                 ?? (!saved ? L.T("Elio connects once you save.")
                     : McpRelayHost.Connected ? L.T("Connected. AI tools can reach Elio at this address.")
@@ -1219,7 +1215,7 @@ public sealed partial class DialogHost : Panel
                 Field(L.T("Address for the AI tool (keep it secret: whoever has it can do what the two switches above allow)"), address),
                 new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8, Children = { CopyButton(address), renew } },
                 status,
-                Field(L.T("Server that passes AI tools along (empty uses your own sync server, or else Elio's)"), server),
+                Field(L.T("Server that passes AI tools along (empty uses your sync server)"), server),
             },
         };
         if (OperatingSystem.IsAndroid())
@@ -1300,7 +1296,7 @@ public sealed partial class DialogHost : Panel
                 problem,
                 new TextBlock
                 {
-                    Text = L.T("To reach it from outside this device, publish the port with a tunnel such as Localtonet, and give the AI tool the tunnel's https address followed by {0}/ and the secret.", McpHttpServer.Path),
+                    Text = L.T("To reach it from outside this device, publish the port with a tunnel, and give the AI tool the tunnel's https address followed by {0}/ and the secret.", McpHttpServer.Path),
                     Foreground = ElioColors.TextMuted,
                     TextWrapping = TextWrapping.Wrap,
                     FontSize = 12,

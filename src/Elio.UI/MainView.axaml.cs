@@ -38,14 +38,9 @@ public partial class MainView : UserControl
         HostList.ConnectRequested += host => _ = Workspace.OpenAsync(host);
         HostList.ActionRequested += Run;
         HostList.FilesRequested += host => _ = Workspace.OpenFilesAsync(host);
-        HostList.Localtonet.ConnectRequested += host => _ = Workspace.OpenAsync(host);
-        HostList.Localtonet.FilesRequested += host => _ = Workspace.OpenFilesAsync(host);
         HostList.DesktopRequested += host => _ = Workspace.OpenDesktopAsync(host);
-        HostList.Localtonet.DesktopRequested += host => _ = Workspace.OpenDesktopAsync(host);
         HostList.DesktopAsRequested += host => _ = Workspace.OpenDesktopAsync(host, askLogin: true);
-        HostList.Localtonet.DesktopAsRequested += host => _ = Workspace.OpenDesktopAsync(host, askLogin: true);
         HostList.FilesWithAnotherRequested += host => _ = OpenFilesWithAnotherAsync(host);
-        HostList.Localtonet.FilesWithAnotherRequested += host => _ = OpenFilesWithAnotherAsync(host);
         HostList.OpenManyRequested += hosts =>
         {
             _ = Workspace.OpenGridAsync(hosts);
@@ -56,12 +51,8 @@ public partial class MainView : UserControl
         HostList.DockerRequested += host => _ = ShowRemoteDockerAsync(host);
         HostList.ScreenRequested += host => _ = Workspace.OpenMacScreenAsync(host);
         HostList.WindowsRemoteRequested += host => _ = Workspace.OpenWindowsRemoteAsync(host);
-        HostList.Localtonet.WindowsRemoteRequested += host => _ = Workspace.OpenWindowsRemoteAsync(host);
         HostList.VncRequested += host => _ = Workspace.OpenVncAsync(host);
-        HostList.Localtonet.VncRequested += host => _ = Workspace.OpenVncAsync(host);
-        HostList.Localtonet.ScreenRequested += host => _ = Workspace.OpenMacScreenAsync(host);
         OpenServerCopy = (original, copy) => Workspace.OpenCopyAsync(original, copy);
-        HostList.Localtonet.OpenSync = ShowSyncAsync;
         OpenViews.Add(this);
 
         // The same for every view: these questions are asked in whichever window is in front when they come up.
@@ -178,20 +169,12 @@ public partial class MainView : UserControl
         HostList.ConnectRequested += _ => Show(false);
         HostList.FilesRequested += _ => Show(false);
         HostList.OpenManyRequested += _ => Show(false);
-        HostList.Localtonet.ConnectRequested += _ => Show(false);
-        HostList.Localtonet.FilesRequested += _ => Show(false);
         HostList.DesktopRequested += _ => Show(false);
         HostList.ScreenRequested += _ => Show(false);
         HostList.WindowsRemoteRequested += _ => Show(false);
-        HostList.Localtonet.WindowsRemoteRequested += _ => Show(false);
         HostList.VncRequested += _ => Show(false);
-        HostList.Localtonet.VncRequested += _ => Show(false);
-        HostList.Localtonet.ScreenRequested += _ => Show(false);
-        HostList.Localtonet.DesktopRequested += _ => Show(false);
         HostList.DesktopAsRequested += _ => Show(false);
-        HostList.Localtonet.DesktopAsRequested += _ => Show(false);
         HostList.FilesWithAnotherRequested += _ => Show(false);
-        HostList.Localtonet.FilesWithAnotherRequested += _ => Show(false);
 
         return new Grid { Children = { Workspace, toggle, scrim, HostList } };
     }
@@ -418,7 +401,6 @@ public partial class MainView : UserControl
 
     private IEnumerable<PaletteItem> HostItems() =>
         HostList.Hosts.Select(h => new PaletteItem(h.Name, HostListView.Describe(h), () => _ = Workspace.OpenAsync(h)))
-            .Concat(AppServices.Localtonet.Devices.Select(d => new PaletteItem(d.Name, L.T("Localtonet device"),() => _ = Workspace.OpenAsync(d))))
             .Concat(AppServices.LocalShells.Select(s => new PaletteItem(s.Name, L.T("Local shell"),() => _ = Workspace.OpenAsync(s))));
 
     /// <summary>Asks which other server to put beside this one, and opens the files of both to copy between them.</summary>
@@ -435,7 +417,6 @@ public partial class MainView : UserControl
         // The same server may be picked again: that is two folders of one machine side by side.
         HostEntry? other = null;
         List<PaletteItem> items = HostList.Hosts.Where(IsSsh).Select(h => new PaletteItem(h.Name, HostListView.Describe(h), () => other = h))
-            .Concat(AppServices.Localtonet.Devices.Where(IsSsh).Select(d => new PaletteItem(d.Name, L.T("Localtonet device"), () => other = d)))
             .ToList();
 
         if (await Dialogs.ChooseAsync(items, L.T("Server to copy files to and from")) is not PaletteItem chosen) return;
@@ -443,7 +424,7 @@ public partial class MainView : UserControl
         if (other is not null) await Workspace.OpenFilesBetweenAsync(host, other);
     }
 
-    public Task ShowSyncAsync() => Dialogs.ShowSyncAsync(AppServices.Sync, () => HostList.Localtonet.SignInAsync(offerSync: false));
+    public Task ShowSyncAsync() => Dialogs.ShowSyncAsync(AppServices.Sync);
 
     private async Task ShowHostPickerAsync()
     {
@@ -580,12 +561,6 @@ public partial class MainView : UserControl
             new(L.T("Certificate authorities"), "@cert-authority", () => _ = ShowHostAuthoritiesAsync()),
             new(L.T("Commands run by AI tools"), L.T("App"), Workspace.ShowAiPanel),
             new(L.T("Connect an AI tool"), L.T("App"), () => _ = Dialogs.ShowConnectAiToolAsync()),
-            AppServices.Localtonet.SignedIn
-                ? new(L.T("Sign out of Localtonet"), "Localtonet", AppServices.Localtonet.SignOut)
-                : new(L.T("Sign in with Localtonet"), "Localtonet", () => _ = HostList.Localtonet.SignInAsync()),
-            new(L.T("Refresh Localtonet devices"), "Localtonet", () => _ = AppServices.Localtonet.RefreshAsync()),
-            new(L.T("Get access keys for all devices…"), "Localtonet", () => _ = HostList.Localtonet.ImportKeysAsync()),
-            new(L.T("Add another Localtonet account"), "Localtonet", () => _ = HostList.Localtonet.SignInAsync()),
             new(L.T("Docker containers"), L.T("Servers"), () => _ = ShowDockerAsync()),
             new(L.T("Kubernetes pods"), L.T("Servers"), () => _ = ShowKubernetesAsync()),
             new(L.T("Docker containers on a server…"), L.T("Servers"), () => _ = ShowRemoteDockerAsync(null)),
@@ -611,7 +586,6 @@ public partial class MainView : UserControl
             items.Add(new(L.T("Full screen on / off"), L.T("App"), () => Run("fullscreen")));
         }
 
-        if (!AppServices.MobileLayout) items.Add(new(L.T("Check for updates"), L.T("App"), () => _ = UpdateCheck.CheckNowAsync(Workspace)));
         items.AddRange(VaultItems());
         items.AddRange(EarlierStateItems());
         items.AddRange(PluginItems());

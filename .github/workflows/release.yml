@@ -25,11 +25,6 @@
 #   APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, and APP_STORE_CONNECT_KEY (the contents of the
 #   AuthKey_<key id>.p8 file of an App Store Connect API key, with the App Manager role)
 # A tag sends the build to TestFlight; a run by hand only builds and signs it and keeps the .ipa as a workflow artifact.
-#
-# What lets copies of Elio update themselves is a signed manifest (update.json) of the release. It is signed with the
-# private key in the repository secret UPDATE_SIGNING_KEY, whose public half is in src/Elio.Core/update-keys.txt and so
-# in every build. Without the secret the release has no manifest, and copies only announce it. To make the key, run
-# build/update-key.sh.
 name: Release
 
 on:
@@ -537,23 +532,6 @@ jobs:
             mv "$file" "elio-${file#elio-"$version"-}"
           done
           ls -l
-
-      # What a copy of Elio installs itself from: update.json lists the version and the SHA-256 of each file, and
-      # update.json.sig signs it with the key in UPDATE_SIGNING_KEY. Without the secret the release is still
-      # published, and copies of Elio only announce it. A pre-release is never offered for installing.
-      - name: Signed update manifest
-        if: ${{ !contains(github.ref_name, '-') }}
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: |
-          if [ -z "$UPDATE_SIGNING_KEY" ]; then
-            echo "::warning::No UPDATE_SIGNING_KEY is configured, so this release has no signed manifest and copies of Elio will only announce it."
-            exit 0
-          fi
-          key=$RUNNER_TEMP/update.key
-          (umask 077 && printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key")
-          sh build/update-manifest.sh "${GITHUB_REF_NAME#v}" dist "$key"
-          rm -f "$key"
 
       - name: Checksums
         working-directory: dist

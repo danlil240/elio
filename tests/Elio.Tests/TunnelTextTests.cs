@@ -125,7 +125,7 @@ public sealed class TunnelTextTests
     {
         Assert.Equal("Not running", TunnelText.State(TunnelStatus.Stopped));
         Assert.Equal("Connecting...", TunnelText.State(new TunnelStatus(TunnelState.Starting)));
-        Assert.Equal("Asking Localtonet about build...", TunnelText.State(new TunnelStatus(TunnelState.Starting, Progress: "Asking Localtonet about build...")));
+        Assert.Equal("Connecting to build...", TunnelText.State(new TunnelStatus(TunnelState.Starting, Progress: "Connecting to build...")));
         Assert.Equal("Reconnecting...", TunnelText.State(new TunnelStatus(TunnelState.Starting, Attempt: 2)));
         Assert.Equal("Listening on 127.0.0.1:8080", TunnelText.State(Listening));
         Assert.Equal("Listening on 0.0.0.0:49152", TunnelText.State(new TunnelStatus(TunnelState.Listening, "0.0.0.0", 49152)));

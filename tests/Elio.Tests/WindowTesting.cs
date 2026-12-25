@@ -84,10 +84,10 @@ public sealed class WindowFixture : IDisposable
 
     private static void WithWindow(Action<WindowDriver> test)
     {
-        // Sync and a Localtonet account are what make a window reach for a server by itself. A new data folder has
-        // neither. Should another test ever leave one behind in the app's state, these tests stop here.
-        if (AppServices.Sync.IsOn || AppServices.Localtonet.SignedIn)
-            throw new InvalidOperationException("The app these tests would start is signed in to sync or to Localtonet, so they do not start it.");
+        // Sync is what makes a window reach for a server by itself. A new data folder does not have it on. Should another
+        // test ever leave it on in the app's state, these tests stop here.
+        if (AppServices.Sync.IsOn)
+            throw new InvalidOperationException("The app these tests would start has sync turned on, so they do not start it.");
 
         // A main view takes these two over for the whole process and never gives them back, and other tests count on
         // what they were: the questions a connection may ask.

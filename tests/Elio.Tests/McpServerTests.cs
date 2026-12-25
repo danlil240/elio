@@ -239,7 +239,6 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         var group = new HostGroup { Name = "Production" };
         library.Groups.Add(group);
         HostEntry web = SaveHost("Web", h => (h.GroupId, h.Tags) = (group.Id, ["linux", "nginx"]), library);
-        Stores.Localtonet().Save(new LocaltonetCache { Devices = [new HostEntry { Name = "Laptop", Kind = HostKind.Ssh, Address = "my-laptop", Localtonet = true }] });
         new Vault().Set(web.Id, "hunter2-secret");
 
         var (text, failed) = await CallToolAsync("list_servers");
@@ -247,14 +246,8 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         Assert.False(failed);
         Assert.DoesNotContain("hunter2", text, StringComparison.Ordinal);
         using JsonDocument listed = JsonDocument.Parse(text);
-        JsonElement[] servers = [.. listed.RootElement.EnumerateArray()];
-        Assert.Equal(["Laptop", "Web"], servers.Select(s => s.GetProperty("name").GetString()));
-
-        JsonElement laptop = servers[0];
-        Assert.Equal("localtonet", laptop.GetProperty("via").GetString());
-        Assert.False(laptop.TryGetProperty("port", out _));
-
-        JsonElement server = servers[1];
+        JsonElement server = Assert.Single(listed.RootElement.EnumerateArray());
+        Assert.Equal("Web", server.GetProperty("name").GetString());
         Assert.Equal(("web.example.invalid", 2222, "deploy", "Production"), (server.GetProperty("address").GetString(), server.GetProperty("port").GetInt32(), server.GetProperty("user").GetString(), server.GetProperty("group").GetString()));
         Assert.Equal(["linux", "nginx"], server.GetProperty("tags").EnumerateArray().Select(t => t.GetString()));
     }
@@ -451,18 +444,6 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
     }
 
     [Fact]
-    public async Task RunCommand_OnALocaltonetDeviceWithoutAnAccessKey_IsRefused()
-    {
-        AllowCommands();
-        Stores.Localtonet().Save(new LocaltonetCache { Devices = [new HostEntry { Name = "Laptop", Kind = HostKind.Ssh, Address = "my-laptop", Localtonet = true, AllowMcpCommands = true }] });
-
-        var (text, failed) = await CallToolAsync("run_command", new { server = "Laptop", command = "uptime" });
-
-        Assert.True(failed);
-        Assert.Contains("No access key is saved for Laptop", text, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task RunCommand_ThatGetsAsFarAsConnecting_IsRecordedOnOneLine()
     {
         // A port on this computer that nothing listens on: the connection is refused at once, and nothing leaves the machine.
@@ -604,20 +585,6 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
 
         Assert.True(failed);
         Assert.Contains("No password is saved for Web", text, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("upload_file")]
-    [InlineData("download_file")]
-    public async Task MovingFiles_OnALocaltonetDeviceWithoutAnAccessKey_IsRefused(string tool)
-    {
-        AllowFiles();
-        Stores.Localtonet().Save(new LocaltonetCache { Devices = [new HostEntry { Name = "Laptop", Kind = HostKind.Ssh, Address = "my-laptop", Localtonet = true, AllowMcpFiles = true }] });
-
-        var (text, failed) = await CallToolAsync(tool, new { server = "Laptop", local_path = Path.Combine(LocalFiles, "a.txt"), remote_path = "/tmp/a.txt" });
-
-        Assert.True(failed);
-        Assert.Contains("No access key is saved for Laptop", text, StringComparison.Ordinal);
     }
 
     // The log is written before the connection is tried, so what an AI tool asked for is on record even when nothing came of it.

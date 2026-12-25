@@ -201,8 +201,6 @@ public static class Stores
 
     public static JsonFileStore<HostLibrary> Hosts() => new(File("hosts.json"), CoreJsonContext.Default.HostLibrary);
 
-    public static JsonFileStore<LocaltonetCache> Localtonet() => new(File("localtonet.json"), CoreJsonContext.Default.LocaltonetCache);
-
     public static JsonFileStore<KnownHostsFile> KnownHosts() => new(File("known-hosts.json"), CoreJsonContext.Default.KnownHostsFile);
 
     public static JsonFileStore<AppSettings> Settings() => new(File("settings.json"), CoreJsonContext.Default.AppSettings);

@@ -57,7 +57,7 @@ public static class SyncPairing
     private static readonly byte[] LinkSalt = "elio-link-v1"u8.ToArray();
 
     /// <summary>What a device that already syncs gives a new one: which store on the server, and the key to it.</summary>
-    /// <param name="AccountKey">The sync code, or null when a Localtonet account says whose store it is.</param>
+    /// <param name="AccountKey">The sync code, or null from a device whose version of Elio syncs with an account instead.</param>
     public sealed record DeviceLink(string? AccountKey, byte[] DataKey);
 
     /// <summary>A new code for handing over the key, grouped for reading out: XXXXX-XXXXX-XXXXX-XXXXX.</summary>

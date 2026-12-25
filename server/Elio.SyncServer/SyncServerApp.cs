@@ -32,36 +32,20 @@ public sealed class VaultVersion
     public long Version { get; set; }
 }
 
-internal sealed class VerifyRequest
-{
-    public string Proof { get; set; } = string.Empty;
-    public string Audience { get; set; } = string.Empty;
-}
-
-internal sealed class VerifyResponse
-{
-    public string? Subject { get; set; }
-}
-
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(StoredVault))]
 [JsonSerializable(typeof(VaultUpload))]
 [JsonSerializable(typeof(VaultVersion))]
-[JsonSerializable(typeof(VerifyRequest))]
-[JsonSerializable(typeof(VerifyResponse))]
 [JsonSerializable(typeof(ShareRoomCreated))]
 internal sealed partial class ServerJson : JsonSerializerContext;
 
 /// <summary>How the server is set up. Read from configuration under "Sync".</summary>
 public sealed class SyncServerOptions
 {
-    /// <summary>The address clients use for this server. Proofs of identity are only accepted for this address.</summary>
+    /// <summary>The address clients use for this server.</summary>
     public string PublicUrl { get; set; } = string.Empty;
 
-    /// <summary>Where to check proofs of identity. Empty turns Localtonet sign-in off.</summary>
-    public string? Localtonet { get; set; } = "https://localtonet.com";
-
-    /// <summary>For running without Localtonet: "token=account" pairs separated by semicolons.</summary>
+    /// <summary>For accounts with a fixed token: "token=account" pairs separated by semicolons.</summary>
     public string? StaticTokens { get; set; }
 
     public string Database { get; set; } = "data/sync.db";
@@ -172,23 +156,10 @@ public sealed class SyncServerOptions
     public TimeSpan McpSignOfLife { get; set; } = TimeSpan.FromSeconds(15);
 }
 
-/// <summary>Works out which account a request belongs to. Proofs are remembered for a while to spare Localtonet.</summary>
-internal sealed class Identities(SyncServerOptions options, HttpClient http)
+/// <summary>Works out which account a request belongs to, from what the request carries alone: nobody else is asked.</summary>
+internal sealed class Identities(SyncServerOptions options)
 {
-    private static readonly TimeSpan Remember = TimeSpan.FromMinutes(10);
-    private const int MaxRemembered = 100_000;
-
-    // A proof Localtonet said no to is not asked about again for this long, so that sending the same junk over and
-    // over makes this server ask only once. Short, because a proof may become good.
-    private static readonly TimeSpan RememberRefused = TimeSpan.FromMinutes(1);
-    private const int MaxRefused = 50_000;
-
-    private readonly ConcurrentDictionary<string, (string Subject, DateTime Until)> _known = new();
     private readonly Dictionary<string, string> _static = ParseStatic(options.StaticTokens);
-
-    // By hash, never the proof itself. All are kept equally long, so the order they came in is the order they run out.
-    private readonly Dictionary<string, DateTime> _refused = new(StringComparer.Ordinal);
-    private readonly Queue<string> _refusedOrder = new();
 
     private static Dictionary<string, string> ParseStatic(string? text)
     {
@@ -211,7 +182,7 @@ internal sealed class Identities(SyncServerOptions options, HttpClient http)
     private static bool IsOwnKey(string proof) =>
         proof.Length == 68 && proof.StartsWith("esk_", StringComparison.Ordinal) && proof.AsSpan(4).IndexOfAnyExcept("0123456789abcdef") < 0;
 
-    public async Task<string?> SubjectAsync(HttpContext context)
+    public string? Subject(HttpContext context)
     {
         string? header = context.Request.Headers.Authorization;
         if (header is null || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
@@ -221,50 +192,7 @@ internal sealed class Identities(SyncServerOptions options, HttpClient http)
         if (_static.TryGetValue(hash, out string? fixedSubject)) return "static:" + fixedSubject;
 
         // A key the app made up for itself. Whoever holds it owns what is stored under it; only its hash is kept.
-        if (IsOwnKey(proof)) return options.AccountsWithoutSignIn ? OwnKeyPrefix + hash : null;
-        if (_known.TryGetValue(hash, out var remembered) && remembered.Until > DateTime.UtcNow) return remembered.Subject;
-        if (string.IsNullOrEmpty(options.Localtonet) || IsRefused(hash)) return null;
-
-        using HttpResponseMessage response = await http.PostAsJsonAsync(
-            new Uri(new Uri(options.Localtonet), "commonapi/elio/identity/verify"),
-            new VerifyRequest { Proof = proof, Audience = options.PublicUrl },
-            ServerJson.Default.VerifyRequest,
-            context.RequestAborted).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            // Localtonet being in trouble says nothing about the proof, so only a real "no" is remembered.
-            if ((int)response.StatusCode < 500) Refuse(hash);
-            return null;
-        }
-
-        string? subject = (await response.Content.ReadFromJsonAsync(ServerJson.Default.VerifyResponse, context.RequestAborted).ConfigureAwait(false))?.Subject;
-        if (subject is null)
-        {
-            Refuse(hash);
-            return null;
-        }
-
-        if (_known.Count > MaxRemembered) _known.Clear();
-        _known[hash] = ("localtonet:" + subject, DateTime.UtcNow + Remember);
-        return "localtonet:" + subject;
-    }
-
-    private bool IsRefused(string hash)
-    {
-        lock (_refused) return _refused.TryGetValue(hash, out DateTime until) && until > DateTime.UtcNow;
-    }
-
-    private void Refuse(string hash)
-    {
-        DateTime now = DateTime.UtcNow;
-        lock (_refused)
-        {
-            // Those that ran out go first, and when it is full the oldest makes room.
-            while (_refusedOrder.TryPeek(out string? oldest) && (_refused.Count >= MaxRefused || _refused[oldest] <= now))
-                _refused.Remove(_refusedOrder.Dequeue());
-
-            if (_refused.TryAdd(hash, now + RememberRefused)) _refusedOrder.Enqueue(hash);
-        }
+        return IsOwnKey(proof) && options.AccountsWithoutSignIn ? OwnKeyPrefix + hash : null;
     }
 }
 
@@ -592,7 +520,7 @@ public static class SyncServerApp
         // Finding the endpoint for a request is logged with the whole path too, once a server is set to log everything.
         builder.Logging.AddFilter("Microsoft.AspNetCore.Routing", LogLevel.Information);
 
-        var identities = new Identities(options, new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
+        var identities = new Identities(options);
         var store = new VaultStore(options.Database);
         var newAccounts = new DailyCount(options.NewAccountsPerDay);
         var uploads = new SemaphoreSlim(UploadsAtOnce, UploadsAtOnce);
@@ -670,15 +598,15 @@ public static class SyncServerApp
 
         app.MapGet("/healthz", () => Results.Ok("ok"));
 
-        app.MapGet("/v1/vault", async (HttpContext context) =>
-            await identities.SubjectAsync(context) is not string subject ? Results.Unauthorized()
+        app.MapGet("/v1/vault", (HttpContext context) =>
+            identities.Subject(context) is not string subject ? Results.Unauthorized()
             : store.Get(subject) is StoredVault vault ? Results.Json(vault, ServerJson.Default.StoredVault)
             : Results.NotFound());
 
         app.MapPut("/v1/vault", async (HttpContext context) =>
         {
             // Who is asking comes first. Nothing of the body, which may be megabytes, is read for a stranger.
-            if (await identities.SubjectAsync(context) is not string subject) return Results.Unauthorized();
+            if (identities.Subject(context) is not string subject) return Results.Unauthorized();
             if (!context.Request.HasJsonContentType()) return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             if (!await uploads.WaitAsync(UploadWait, context.RequestAborted)) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
@@ -733,8 +661,8 @@ public static class SyncServerApp
             }
         }).RequireRateLimiting(UploadLimit);
 
-        app.MapDelete("/v1/vault", async (HttpContext context) =>
-            await identities.SubjectAsync(context) is not string subject ? Results.Unauthorized()
+        app.MapDelete("/v1/vault", (HttpContext context) =>
+            identities.Subject(context) is not string subject ? Results.Unauthorized()
             : store.Delete(subject) ? Results.NoContent()
             : Results.NotFound());
 
@@ -758,7 +686,7 @@ public static class SyncServerApp
         // shared is protected by its password either way, so the account is only there to keep the count fair.
         app.MapGet("/v1/share/host", async (HttpContext context) =>
         {
-            string? subject = await identities.SubjectAsync(context);
+            string? subject = identities.Subject(context);
             if (subject is null && options.ShareWithoutAccount && !context.Request.Headers.ContainsKey("Authorization"))
                 subject = "address:" + AddressKey(context);
 

@@ -91,7 +91,7 @@ public sealed partial class DialogHost
         return frame;
     });
 
-    private static string McpRelayNotice => L.T("That server can read what passes: the commands, what they print and the files. Elio's server keeps none of it, and you can use one of your own instead. Only servers where you tick \"Also for AI tools that connect from elsewhere\" can be reached, and the switches for commands and files in Settings count for these tools too.");
+    private static string McpRelayNotice => L.T("That server can read what passes: the commands, what they print and the files. Only servers where you tick \"Also for AI tools that connect from elsewhere\" can be reached, and the switches for commands and files in Settings count for these tools too.");
 
     private static string RelayState() =>
         McpRelayHost.Problem ?? (McpRelayHost.Connected ? L.T("Connected. AI tools can reach Elio at this address.") : L.T("Connecting..."));

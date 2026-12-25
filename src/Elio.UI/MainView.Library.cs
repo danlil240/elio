@@ -54,7 +54,7 @@ public partial class MainView
         try
         {
             await ChosenFile.WriteAsync(file, Encoding.UTF8.GetBytes(SshConfigExport.Write(AppServices.Library)));
-            int count = AppServices.Library.Hosts.Count(h => h.Kind == HostKind.Ssh && !h.Localtonet);
+            int count = AppServices.Library.Hosts.Count(h => h.Kind == HostKind.Ssh);
             await Dialogs.ShowMessageAsync(title, L.T("Saved {0} servers. Passwords and keys from the vault are not in the file. To use it, add a line such as \"Include {1}\" to ~/.ssh/config.", count, file.Name));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
