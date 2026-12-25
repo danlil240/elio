@@ -14,8 +14,8 @@
 # next only with that certificate; signed ad hoc, macOS asks again after every update. So without the certificate
 # the release of localtonet/elio stops.
 #
-# The Android package is signed with the release key when these repository secrets exist, and with a
-# throwaway debug key otherwise (such a package installs, but cannot be updated by a later build):
+# The Android package is signed with the release key in these repository secrets. Without them a run by hand signs with
+# a throwaway debug key (such a package installs, but cannot be updated by a later build), and a release stops:
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 #
 # The iOS app is built, signed and uploaded to TestFlight only when all of these repository secrets exist. Without
@@ -25,6 +25,15 @@
 #   APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, and APP_STORE_CONNECT_KEY (the contents of the
 #   AuthKey_<key id>.p8 file of an App Store Connect API key, with the App Manager role)
 # A tag sends the build to TestFlight; a run by hand only builds and signs it and keeps the .ipa as a workflow artifact.
+#
+# What lets copies of Elio update themselves is a signed manifest (update.json) of the release. It is signed with the
+# private key in the repository secret UPDATE_SIGNING_KEY, whose public half is in src/Elio.Core/update-keys.txt and so
+# in every build. Without the secret nothing is released. To make the key, run
+# build/update-key.sh.
+#
+# This fork numbers its releases after the original's: its 0.4.0 is followed by 0.4.101, 0.4.102 and so on here, and a
+# later 0.4.1 by 0.4.201. So a tag here is never one of the original's, and each is newer than the one before it.
+# It builds for Windows, Linux and Android. The Mac builds and the package managers are the original's alone.
 name: Release
 
 on:
@@ -253,6 +262,7 @@ jobs:
   #   and to notarize: MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_PASSWORD (an app-specific password), MACOS_NOTARY_TEAM_ID
   macos:
     needs: languages
+    if: ${{ github.repository == 'localtonet/elio' }}
     runs-on: macos-15-intel
     timeout-minutes: 45
     env:
@@ -359,13 +369,20 @@ jobs:
             signing=(-p:AndroidKeyStore=true "-p:AndroidSigningKeyStore=$RUNNER_TEMP/elio.keystore"
                      "-p:AndroidSigningKeyAlias=$KEY_ALIAS" -p:AndroidSigningStorePass=env:KEYSTORE_PASSWORD
                      -p:AndroidSigningKeyPass=env:KEY_PASSWORD)
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::No release keystore is configured, and Android would refuse a package signed with another key."
+            exit 1
           else
             echo "::warning::No release keystore is configured, so the package is signed with a debug key."
           fi
+          # Android installs only what has a higher number than the version it has: 0.4.101 is 40101.
+          IFS=. read -r major minor patch <<< "${version%%-*}"
+          code=$((10#$major * 10000000 + 10#$minor * 10000 + 10#$patch))
+          [ "$code" -gt 0 ] || code=1
           dotnet publish src/Elio.Android -c Release -p:Version="$version" -p:ApplicationDisplayVersion="$version" \
-            -p:ApplicationVersion="$GITHUB_RUN_NUMBER" "${signing[@]}" -o publish
+            -p:ApplicationVersion="$code" -p:ElioAndroidOnly=android-arm64 "${signing[@]}" -o publish
           mkdir dist
-          cp publish/*-Signed.apk "dist/elio-$version-android.apk"
+          cp publish/*-Signed.apk "dist/elio-$version-android-arm64.apk"
           ls -l dist
 
       - uses: actions/upload-artifact@v4
@@ -507,8 +524,9 @@ jobs:
 
   release:
     needs: [desktop, macos, android]
-    # A failed Android or macOS build still lets the Windows and Linux builds out.
-    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.desktop.result == 'success' }}
+    # The Mac build is skipped here, and that must not hold the others up. A failed Android build does: the phones
+    # would find a release that has nothing for them.
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.desktop.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -532,6 +550,23 @@ jobs:
             mv "$file" "elio-${file#elio-"$version"-}"
           done
           ls -l
+
+      # What a copy of Elio installs itself from: update.json lists the version and the SHA-256 of each file, and
+      # update.json.sig signs it with the key in UPDATE_SIGNING_KEY. Without the secret there is
+      # no release. A pre-release is never offered for installing.
+      - name: Signed update manifest
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::No UPDATE_SIGNING_KEY is configured, so no copy of Elio could install this release."
+            exit 1
+          fi
+          key=$RUNNER_TEMP/update.key
+          (umask 077 && printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key")
+          sh build/update-manifest.sh "${GITHUB_REF_NAME#v}" dist "$key"
+          rm -f "$key"
 
       - name: Checksums
         working-directory: dist
@@ -557,7 +592,7 @@ jobs:
   #  It would need WINGET_TOKEN, a classic personal access token with public_repo from an account that forked winget-pkgs.)
   packages:
     needs: release
-    if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') }}
+    if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') && github.repository == 'localtonet/elio' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

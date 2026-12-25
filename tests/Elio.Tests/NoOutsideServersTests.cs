@@ -6,8 +6,8 @@ using Elio.UI;
 namespace Elio.Tests;
 
 /// <summary>
-/// Elio reaches the servers its user named and nobody else. There is no address built in that it could fall back to, and
-/// a merge from upstream that brings one back stops here.
+/// Elio reaches the servers its user named, and the releases of this fork for its updates, and nobody else. A merge from
+/// upstream that brings another address back stops here.
 /// </summary>
 public sealed partial class NoOutsideServersTests
 {
@@ -15,6 +15,13 @@ public sealed partial class NoOutsideServersTests
     private static readonly string[] Allowed =
     [
         "api.tailscale.com",
+    ];
+
+    // Where updates come from, down to the repository: any other one on the same hosts is somebody else's.
+    private static readonly string[] Updates =
+    [
+        "https://api.github.com/repos/danlil240/elio/releases/",
+        "https://github.com/danlil240/elio/releases/",
     ];
 
     [Fact]
@@ -84,8 +91,11 @@ public sealed partial class NoOutsideServersTests
         var found = new List<string>();
         foreach (string file in LanguageCheck.CodeFiles(root))
         {
-            foreach (Match match in Address().Matches(File.ReadAllText(file)))
+            string code = File.ReadAllText(file);
+            foreach (Match match in Address().Matches(code))
             {
+                if (Updates.Any(update => string.CompareOrdinal(code, match.Index, update, 0, update.Length) == 0)) continue;
+
                 string host = match.Groups["host"].Value.ToLowerInvariant();
                 bool example = host.Split('.') is [.., "example", "com" or "net" or "org"];
                 if (!example && host != "127.0.0.1" && !Allowed.Contains(host)) found.Add($"{Path.GetRelativePath(root, file)}: {host}");

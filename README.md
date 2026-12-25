@@ -6,7 +6,7 @@
 
 Elio is one native app on every platform. There is no Electron and no web view inside it: the terminal is drawn straight to the GPU, starts in a fraction of a second and stays responsive while a server floods it with output. Your servers, keys and snippets follow you between devices with end-to-end encrypted sync. Beside the terminals it shows [the desktops](#remote-desktops) of Windows, Linux and Mac computers.
 
-> **This is a fork of [localtonet/elio](https://github.com/localtonet/elio) that talks to nobody but the servers you name.** The Localtonet sign-in and its devices, the version check, the self-updater and the servers built in for sync, shared terminals and AI tools are taken out. [Privacy](#privacy) lists everything that can still leave your computer. The website, the store pages and the published releases are the original project's, and do have those things.
+> **This is a fork of [localtonet/elio](https://github.com/localtonet/elio) that talks to nobody but the servers you name, and to GitHub for its own updates.** The Localtonet sign-in and its devices and the servers built in for sync, shared terminals and AI tools are taken out, and updates come from this fork's releases. [Privacy](#privacy) lists everything that can still leave your computer. The website and the store pages are the original project's, which does have those things.
 
 ![The Elio window: the server list on the left with groups, local shells and snippets, and one tab split into three terminals](docs/screenshots/app-dark.webp)
 
@@ -28,11 +28,11 @@ Elio is one native app on every platform. There is no Electron and no web view i
 
 - **It feels instant.** The terminal engine is [libghostty-vt](https://ghostty.org), rendered with Skia and HarfBuzz. Output is pulled from the connection only as fast as the screen can take it, so `cat` on a huge file never freezes the window and Ctrl+C still answers at once.
 - **Sync is free and private.** Everything is encrypted on your device before it leaves. The sync server only ever stores ciphertext, and it is open source too: you run your own with one Docker command.
-- **Nothing is held back.** No paid tier inside the app, no account needed to use it, no telemetry, no version check.
+- **Nothing is held back.** No paid tier inside the app, no account needed to use it, no telemetry.
 
 ## Getting started
 
-**Get Elio.** Build it, as described in [Building from source](#building-from-source). This fork publishes no builds, and the ones on the original project's releases page, its package managers and Google Play are the original Elio. A newer version is only ever there after you build one: Elio does not look for it.
+**Get Elio.** Builds for Windows, Linux and Android (an APK for 64-bit ARM, which is nearly every phone) are on [this fork's releases page](https://github.com/danlil240/elio/releases/latest), each with its SHA-256 in `SHA256SUMS`, and keep themselves up to date. For anything else, build it as described in [Building from source](#building-from-source). The original project's releases, its package managers and Google Play have the original Elio.
 
 **First run.** The window opens with the server list on the left and four ways to begin in the middle: **Local shell**, **Add server**, **Import OpenSSH config** and **Command palette**.
 
@@ -445,7 +445,9 @@ A few keys belong to the terminal itself: the right arrow accepts a suggestion a
 - The password for `sudo` is given to `sudo` alone, on its input and only when it says that it needs one. The names of files reach the server's shell as quoted arguments, so nothing in a name is run.
 - Plugins and AI tools never receive passwords or keys. An AI tool can run commands only where you allowed it twice, in Settings and on the server, and one that connects from elsewhere only where you allowed that too. What it ran is shown in the window and written to a log.
 - On a phone, Elio can be locked behind the device's fingerprint, face or passcode.
-- No telemetry, no version check and no self-updating: Elio makes no request that you did not ask for. `NoOutsideServersTests` fails when the address (URL) of an outside server is written into the code. Passwords and keys are never written to logs.
+- No telemetry. The only request Elio makes that you did not ask for is for its own updates: at most once every six hours it asks GitHub for the latest release of this fork and downloads it if it is newer. Nothing about you or your servers is sent, though GitHub sees your network address as it does with any request. **Get new versions of Elio automatically from its GitHub page** in Settings turns it off. `NoOutsideServersTests` fails when the address (URL) of any other outside server is written into the code.
+- **Updates.** Each release carries a manifest (`update.json`) with its version and the SHA-256 of every file, signed with ECDSA (P-256) by this fork's release key. Elio checks the signature against the public key built into it ([`update-keys.txt`](src/Elio.Core/update-keys.txt)), the manifest against the version it was told about, and the file against the manifest. On a computer the new version is put in place when Elio closes, and **Update and restart** does it at once, after asking about open connections. On Android you press **Install** and Android asks once more; it also refuses a package signed with another key. A phone does not download by itself over a metered network. A copy that a package manager installed, or an AppImage, only says that there is a newer version.
+- Passwords and keys are never written to logs.
 - When Elio fails, a report is written to its logs folder on your computer and you are told at the next start. It is never sent anywhere.
 
 Found a security problem? [SECURITY.md](SECURITY.md) says how to report it privately.
@@ -538,7 +540,7 @@ On Windows this needs the Visual Studio C++ build tools.
 
 ### Releases
 
-Pushing a tag such as `v1.2.3` runs `.github/workflows/release.yml`, which rebuilds libghostty-vt from source, builds Elio for Windows (x64 and ARM64), Linux (x64 and arm64, each as a tar.gz, a .deb and an AppImage), macOS (Apple silicon and Intel, as `Elio.app`) and Android, and publishes them on the releases page with a `SHA256SUMS` file. The Windows builds carry the helper for a Mac's screen, built first on a Mac and signed with the `MACOS_*` certificate. A tag with a hyphen, such as `v1.2.3-beta.1`, becomes a pre-release. The Android package is signed with the key in the repository's `ANDROID_KEYSTORE_*` secrets, which the workflow file describes. When the `IOS_*` and `APP_STORE_CONNECT_*` secrets that the workflow file lists are set, the iPhone and iPad app is also signed and sent to TestFlight; without them that step is skipped.
+Pushing a tag such as `v1.2.3` runs `.github/workflows/release.yml`, which rebuilds libghostty-vt from source, builds Elio for Windows (x64 and ARM64), Linux (x64 and arm64, each as a tar.gz, a .deb and an AppImage) and Android (64-bit ARM), and publishes them on the releases page with a `SHA256SUMS` file. The Windows builds carry the helper for a Mac's screen, built first on a Mac and signed with the `MACOS_*` certificate. A tag with a hyphen, such as `v1.2.3-beta.1`, becomes a pre-release. The Android package is signed with the key in the repository's `ANDROID_KEYSTORE_*` secrets, which the workflow file describes. When the `IOS_*` and `APP_STORE_CONNECT_*` secrets that the workflow file lists are set, the iPhone and iPad app is also signed and sent to TestFlight; without them that step is skipped.
 
 ### Environment variables
 

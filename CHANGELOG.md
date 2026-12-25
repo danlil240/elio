@@ -2,16 +2,20 @@
 
 What changed in each release of Elio. The newest release is at the top, and what is done but not released yet is under "Unreleased".
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each release is a tag such as `v0.1.8`, and its files are on the [releases page](https://github.com/localtonet/elio/releases).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each release is a tag such as `v0.1.8`, and its files are on the releases page: [this fork's](https://github.com/danlil240/elio/releases) from 0.4.101 on, [the original's](https://github.com/localtonet/elio/releases) before that.
 
-## [Unreleased]
+## [0.4.101] - 2026-12-25
 
-This is what the fork at [danlil240/elio](https://github.com/danlil240/elio) changes. Elio now reaches only the servers its user names.
+This is what the fork at [danlil240/elio](https://github.com/danlil240/elio) changes. Elio now reaches only the servers its user names, and GitHub for its own updates. Releases here are numbered after the original's: 0.4.101 is the first one made from 0.4.0.
+
+### Added
+
+- Updates from this fork's own releases. On a computer Elio downloads and checks a new version by itself and puts it in place when it closes; **Update and restart** does it at once. The same on Android, where you press **Install** and Android asks once more. Only what is signed with this fork's key is installed. **Get new versions of Elio automatically from its GitHub page** in Settings turns it off.
 
 ### Removed
 
 - Signing in with Localtonet, its list of devices, access keys and approvals in the browser, and syncing with a Localtonet account. Sync works with a sync code. Someone who synced with an account starts sync again on a server of their own.
-- The version check, **Check for updates**, and installing updates from inside the app. A copy that updated itself would have become the original again.
+- Updates from the original project's releases. A copy that updated itself from there would have become the original again.
 - The built-in servers for sync (`sync.elio.sh`), shared terminals and AI tools (`mcp.elio.sh`). Each works with a server of your own, named in the Sync window, in Settings, or with `ELIO_SYNC_URL` and `ELIO_MCP_URL`.
 - The telemetry of Avalonia's build package, which reported each compilation of Elio to Avalonia's makers. It was never in the app itself.
 - In the sync server: checking identities with Localtonet (`Sync__Localtonet`). It now makes no outgoing request at all.

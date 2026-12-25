@@ -3,12 +3,15 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-android</TargetFramework>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
-    <ApplicationId>sh.elio.app</ApplicationId>
+    <!-- Not the original's sh.elio.app: this fork is signed with another key, and Google Play must not replace it. -->
+    <ApplicationId>sh.elio.app.local</ApplicationId>
     <ApplicationVersion>9</ApplicationVersion>
     <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- The terminal engine is built for these three only; a package for any other would start and then fail. -->
     <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
+    <!-- One kind of processor makes a package a third of the size: -p:ElioAndroidOnly=android-arm64 -->
+    <RuntimeIdentifiers Condition="'$(ElioAndroidOnly)' != ''">$(ElioAndroidOnly)</RuntimeIdentifiers>
     <NativeOut>$(MSBuildThisFileDirectory)..\..\native\out\</NativeOut>
   </PropertyGroup>
   <ItemGroup>

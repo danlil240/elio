@@ -37,7 +37,7 @@ public static class CrashLog
             PrivateFiles.CreateDirectory(ElioPaths.LogDirectory);
             string path = Path.Combine(ElioPaths.LogDirectory, $"{Prefix}{DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)}.log");
             string report =
-                $"Elio {AppVersion.Text}\n" +
+                $"Elio {UpdateCheck.RunningText}\n" +
                 $"{RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture}), .NET {Environment.Version}\n" +
                 $"{DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture)}, {kind}\n\n" +
                 error + "\n";

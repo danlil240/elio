@@ -116,6 +116,7 @@ public partial class App : Application
 
         base.OnFrameworkInitializationCompleted();
         StartBackgroundWork();
+        UpdateCheck.Start();
     }
 
     private static bool _askingToQuit;

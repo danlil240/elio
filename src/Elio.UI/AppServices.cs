@@ -24,6 +24,16 @@ public static class AppServices
     /// </summary>
     public static Func<Task<string?>>? ScanQrCode { get; set; }
 
+    /// <summary>
+    /// Hands a package that holds a newer Elio to the system, which asks the user and installs it. Gives what went wrong,
+    /// or null if nothing did or the user said no. Set by a platform head whose app is replaced by the system and not by
+    /// itself; null elsewhere.
+    /// </summary>
+    public static Func<string, Task<string?>>? InstallPackage { get; set; }
+
+    /// <summary>Whether what is downloaded now may cost the user money, as over a mobile network. Null where nobody can tell.</summary>
+    public static Func<bool>? OnMeteredNetwork { get; set; }
+
     /// <summary>Puts the app away without ending it, where the system has a back button that would otherwise end it.</summary>
     public static Action? LeaveApp { get; set; }
 

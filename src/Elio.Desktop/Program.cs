@@ -35,7 +35,7 @@ internal static partial class Program
                 Print(LaunchRequest.Usage);
                 return;
             case LaunchKind.Version:
-                Print("Elio " + (AppVersion.Running is { } version ? version.ToString(3) : "?") + "\n");
+                Print("Elio " + (UpdateCheck.Running is { } version ? version.ToString(3) : "?") + "\n");
                 return;
             case LaunchKind.Invalid:
                 Print("elio: " + request.Error + "\n\n" + LaunchRequest.Usage, error: true);
@@ -43,8 +43,15 @@ internal static partial class Program
                 return;
         }
 
+        // A copy started by an update waits for the old one to finish closing, so that it does not take that one for a
+        // copy to hand its launch to.
+        UpdateInstaller.WaitForPrevious(args);
+
         // A copy that is already running takes this launch: a new tab, or whatever the command line asked for.
         if (SingleInstance.TryHandOver(request)) return;
+
+        // Only now, when no other copy is running: what lies beside the program may be the update that one is about to install.
+        UpdateInstaller.RemoveLeftovers();
 
         Window? main = null;
         App.WindowOpened += window =>
@@ -88,6 +95,9 @@ internal static partial class Program
         RdpSupport.Connector = new Elio.Rdp.IronRdpConnector();
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+
+        // The windows are gone and nothing runs any more, which is the time to put a downloaded update in place.
+        UpdateInstaller.FinishOnExit();
     }
 
     /// <summary>

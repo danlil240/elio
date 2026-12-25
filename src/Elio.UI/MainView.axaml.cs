@@ -586,6 +586,7 @@ public partial class MainView : UserControl
             items.Add(new(L.T("Full screen on / off"), L.T("App"), () => Run("fullscreen")));
         }
 
+        if (UpdateCheck.IsOffered) items.Add(new(L.T("Check for updates"), L.T("App"), () => _ = UpdateCheck.CheckNowAsync(Workspace)));
         items.AddRange(VaultItems());
         items.AddRange(EarlierStateItems());
         items.AddRange(PluginItems());

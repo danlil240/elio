@@ -22,6 +22,9 @@ public sealed class SyncedSettingsTests
     [
         // The file's own bookkeeping.
         nameof(AppSettings.SchemaVersion),
+        nameof(AppSettings.LastUpdateCheck),
+        nameof(AppSettings.UpdateNoticeVersion),
+        nameof(AppSettings.UpdateNoticeAt),
         nameof(AppSettings.SyncedSettingTimes),
 
         // A phone and a desk share neither a screen nor a memory.
@@ -55,6 +58,7 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.SyncSecrets),
         nameof(AppSettings.SyncSettings),
         nameof(AppSettings.ShareServer),
+        nameof(AppSettings.CheckForUpdates),
 
         // A safeguard, or a choice about this device alone. Turning off the earlier states takes away the way back from a
         // mistake, and turning them on keeps passwords here for longer: no other device may decide either.

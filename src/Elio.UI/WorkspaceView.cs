@@ -838,6 +838,87 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     /// <summary>
+    /// Says, in a line above the terminals that takes nothing away from them, that a newer version is here or can be had.
+    /// It stays until it is closed or acted on. Closing it does not keep a version that was got from being installed.
+    /// </summary>
+    public void ShowUpdateNotice(ReleaseInfo release)
+    {
+        // The address came from the network. It is looked at again here, where it is about to be used.
+        if (!UpdateCheck.IsReleasePage(release.Page)) return;
+
+        bool canInstall = release.Tag is not null && UpdateInstaller.CanInstall();
+        Button open = BarButton(canInstall ? L.T("Release notes") : L.T("Open the download page"), "update-open");
+        open.Click += async (_, _) => await AppServices.OpenUrlAsync(this, release.Page);
+
+        var buttons = new List<Control> { CloseButton("update-dismiss", L.T("Not now")), open };
+        if (canInstall)
+        {
+            // A phone's system asks once more and does not start Elio again, so the button promises less there.
+            Button install = BarButton(AppServices.InstallPackage is null ? L.T("Update and restart") : L.T("Install"), "update-install");
+            install.Click += (_, _) => _ = InstallUpdateAsync(release);
+            buttons.Add(install);
+        }
+
+        bool waits = UpdateInstaller.IsReady(release) && AppServices.InstallPackage is null;
+        ShowBar(waits ? L.T("Elio {0} is installed. Close Elio and open it again to use it.", release.Version) : L.T("Elio {0} is available.", release.Version), buttons);
+    }
+
+    /// <summary>
+    /// Gets a release, unless it is here already, with the progress in the line above the terminals, and then restarts
+    /// Elio into it or hands it to the phone's system. Nothing changes if any step fails: the line says what went wrong
+    /// and offers the download page instead.
+    /// </summary>
+    private async Task InstallUpdateAsync(ReleaseInfo release)
+    {
+        void Failed(string why) =>
+            ShowNotice(L.T("Could not update Elio: {0}", why), L.T("Open the download page"), () => _ = AppServices.OpenUrlAsync(this, release.Page));
+
+        try
+        {
+            if (!UpdateInstaller.IsReady(release))
+            {
+                ShowBar(L.T("Downloading Elio {0}…", release.Version), []);
+                int shown = -1;
+                var progress = new Progress<double>(fraction =>
+                {
+                    // The line is made again for each whole percent, not for each piece that arrives, and not after the end.
+                    int percent = (int)(fraction * 100);
+                    if (percent <= shown || UpdateInstaller.IsReady(release)) return;
+
+                    shown = percent;
+                    ShowBar(L.T("Downloading Elio {0}… {1}%", release.Version, percent), []);
+                });
+                await UpdateInstaller.GetAsync(release, progress, CancellationToken.None);
+            }
+
+            ShowUpdateNotice(release);
+            if (AppServices.InstallPackage is not null)
+            {
+                if (await UpdateInstaller.HandToSystemAsync() is { } problem) Failed(problem);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException)
+        {
+            Failed(ErrorText.Of(ex));
+            return;
+        }
+
+        // Open connections end with the restart, so it is asked about like quitting.
+        if (!App.AsksBeforeQuitting(Restart)) Restart();
+    }
+
+    private void Restart()
+    {
+        ShowBar(L.T("Restarting Elio…"), []);
+        UpdateInstaller.RestartOnExit = true;
+        (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+    }
+
+    private static Button BarButton(string text, string tag) =>
+        new() { Content = text, Padding = new Thickness(10, 2), FontSize = ElioStyle.SmallFontSize, CornerRadius = new CornerRadius(6), Tag = tag };
+
+    /// <summary>
     /// Says something in the line above the terminals, with one thing to do about it. It takes nothing away from
     /// the terminals, asks for nothing, and stays until it is closed, acted on, or replaced by the next one.
     /// </summary>

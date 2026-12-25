@@ -362,7 +362,7 @@ public sealed class HostListView : UserControl
             // Which version this is, where it is always in sight.
             new TextBlock
             {
-                Text = AppVersion.Text,
+                Text = UpdateCheck.RunningText,
                 FontSize = ElioStyle.SmallFontSize,
                 Foreground = ElioColors.TextFaint,
                 VerticalAlignment = VerticalAlignment.Center,
