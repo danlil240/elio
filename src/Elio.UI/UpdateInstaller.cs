@@ -31,6 +31,7 @@ public static class UpdateInstaller
 
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan DownloadLimit = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(5);
 
     /// <summary>The keys a manifest's signature is checked against. Replaced in tests.</summary>
     public static IReadOnlyList<byte[]> Keys { get; set; } = UpdateSignature.TrustedKeys;
@@ -52,6 +53,10 @@ public static class UpdateInstaller
 
     // One download at a time: the one in the background and the one behind the button write to the same place.
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
+
+    // The download that runs, or the last one that did, and what stops it.
+    private static CancellationTokenSource? _stop;
+    private static Task? _getting;
 
     /// <summary>
     /// Whether this copy can update itself: there is a release file for this system, a key to check it against, and a
@@ -105,8 +110,12 @@ public static class UpdateInstaller
         {
             if (IsReady(release)) return;
 
-            // Unpacking and hashing take a moment, which the windows must not stand still for.
-            Ready = await Task.Run(() => GetAsync(release, UpdateCheck.Running ?? new Version(0, 0), target, ProgramPath, progress, cancellation), cancellation);
+            // Unpacking and hashing take a moment, which the windows must not stand still for. What was got is noted there
+            // and not here, since nothing comes back to a window's thread once Elio is closing.
+            var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            _stop = stop;
+            _getting = Task.Run(async () => { Ready = await GetAsync(release, UpdateCheck.Running ?? new Version(0, 0), target, ProgramPath, progress, stop.Token); }, stop.Token);
+            await _getting;
         }
         finally
         {
@@ -132,7 +141,7 @@ public static class UpdateInstaller
         if (!manifest.Files.TryGetValue(target.AssetName, out UpdateFile? file))
             throw new UpdateException(L.T("This release has no build for this system."));
 
-        string work = Directory.CreateTempSubdirectory("elio-update-").FullName;
+        string work = MakeDownloadFolder(target, program);
         try
         {
             string archive = Path.Combine(work, target.AssetName);
@@ -144,6 +153,23 @@ public static class UpdateInstaller
         {
             try { Directory.Delete(work, recursive: true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    // Beside the program, where the next start finds what is left if Elio is killed in the middle. A phone's app has a
+    // folder for such files that nobody else can see, and the next download clears it.
+    private static string MakeDownloadFolder(UpdateTarget target, string? program)
+    {
+        string beside = target.Archive == UpdateArchive.Package ? Path.Combine(Path.GetTempPath(), "elio-update") : BundleOf(program!) ?? program!;
+        string folder = beside + UpdateFiles.DownloadSuffix;
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            return Directory.CreateDirectory(folder).FullName;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new UpdateException(L.T("The update could not be downloaded."), ex);
         }
     }
 
@@ -259,6 +285,7 @@ public static class UpdateInstaller
     /// </summary>
     public static void FinishOnExit()
     {
+        StopDownload();
         try
         {
             if (Ready is { } ready && ProgramPath is { } program && UpdateTarget.Current is { Archive: not UpdateArchive.Package } target) Place(target, ready, program);
@@ -269,6 +296,21 @@ public static class UpdateInstaller
         }
 
         if (RestartOnExit) Relaunch();
+    }
+
+    // Ends a download that still runs, and waits until it has cleared away what it had. One that is past downloading is
+    // let finish, and is then put in place like any other.
+    private static void StopDownload()
+    {
+        _stop?.Cancel();
+        try
+        {
+            _getting?.Wait(StopLimit);
+        }
+        catch (AggregateException)
+        {
+            // It was stopped, or had failed before.
+        }
     }
 
     /// <summary>Hands the package that was got to the system, which asks the user about it. Gives what went wrong, or null.</summary>

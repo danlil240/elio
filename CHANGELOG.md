@@ -4,6 +4,12 @@ What changed in each release of Elio. The newest release is at the top, and what
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each release is a tag such as `v0.1.8`, and its files are on the releases page: [this fork's](https://github.com/danlil240/elio/releases) from 0.4.101 on, [the original's](https://github.com/localtonet/elio/releases) before that.
 
+## [0.4.102] - 2026-12-25
+
+### Fixed
+
+- Closing Elio while it downloaded an update left the unfinished file in the system's folder for temporary files, about 35 MB each time. The download now stops and is cleared away, and if Elio is killed the next start does it.
+
 ## [0.4.101] - 2026-12-25
 
 This is what the fork at [danlil240/elio](https://github.com/danlil240/elio) changes. Elio now reaches only the servers its user names, and GitHub for its own updates. Releases here are numbered after the original's: 0.4.101 is the first one made from 0.4.0.

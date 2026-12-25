@@ -404,8 +404,13 @@ public sealed class UpdateFilesTests : IDisposable
         string target = Path_("elio.exe");
         foreach (string name in new[] { "elio.exe", "elio.exe.old", "elio.exe.old1", "elio.exe.new", "other.old", "elio.exe.bak" }) File.WriteAllText(Path_(name), name);
         Directory.CreateDirectory(Path_("Elio.app.old"));
+        Directory.CreateDirectory(Path_("elio.exe.download"));
+        File.WriteAllText(Path_(Path.Combine("elio.exe.download", "elio-win-x64.zip")), "HALF");
 
         UpdateFiles.RemoveLeftovers(target);
+
+        // Elio may have been killed in the middle of a download, and then nothing but the next start can clear it away.
+        Assert.False(Directory.Exists(Path_("elio.exe.download")));
 
         Assert.Equal(["elio.exe", "elio.exe.bak", "other.old"], Directory.GetFiles(_folder).Select(Path.GetFileName).Order());
         Assert.True(Directory.Exists(Path_("Elio.app.old")));
@@ -595,6 +600,7 @@ public sealed class UpdateInstallerTests : IDisposable
     private readonly List<Uri> _requested = [];
     private readonly IReadOnlyList<byte[]> _keysBefore = UpdateInstaller.Keys;
     private readonly Func<Uri, Stream, long, IProgress<long>?, CancellationToken, Task> _downloadBefore = UpdateInstaller.Download;
+    private readonly string? _programBefore = UpdateInstaller.ProgramPath;
 
     public UpdateInstallerTests()
     {
@@ -620,6 +626,7 @@ public sealed class UpdateInstallerTests : IDisposable
     {
         UpdateInstaller.Keys = _keysBefore;
         UpdateInstaller.Download = _downloadBefore;
+        UpdateInstaller.ProgramPath = _programBefore;
         _key.Dispose();
         TestData.Delete(_folder);
     }
@@ -846,6 +853,55 @@ public sealed class UpdateInstallerTests : IDisposable
         UpdateInstaller.Place(WindowsTarget, ready, _program);
         Assert.Equal("NEW", File.ReadAllText(_program));
         Assert.False(File.Exists(ready.Path));
+    }
+
+    [Fact]
+    public async Task ClosingElio_WhileItDownloads_StopsTheDownloadAndLeavesNothingOfIt()
+    {
+        string asset = UpdateTarget.Current!.AssetName;
+        Serve(asset, new byte[1000], version: "9999.1.0");
+        var serve = UpdateInstaller.Download;
+        var halfway = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        UpdateInstaller.ProgramPath = _program;
+        UpdateInstaller.Download = async (address, stream, limit, progress, cancellation) =>
+        {
+            if (address.Segments[^1] != asset)
+            {
+                await serve(address, stream, limit, progress, cancellation);
+                return;
+            }
+
+            stream.Write(new byte[500]);
+            stream.Flush();
+            halfway.SetResult(((FileStream)stream).Name);
+            await Task.Delay(Timeout.Infinite, cancellation);
+        };
+
+        Task getting = UpdateInstaller.GetAsync(Release("9999.1.0", "v9999.1.0"), null, CancellationToken.None);
+        string part = await halfway.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(File.Exists(part));
+
+        UpdateInstaller.FinishOnExit();
+
+        Assert.False(File.Exists(part));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(part)));
+        await Assert.ThrowsAnyAsync<Exception>(() => getting);
+        Assert.Null(UpdateInstaller.Ready);
+        AssertNothingChanged();
+        Assert.Empty(Directory.GetDirectories(_folder));
+    }
+
+    [Fact]
+    public async Task Get_AfterADownloadThatWasCutOff_StartsAnew()
+    {
+        Directory.CreateDirectory(_program + ".download");
+        File.WriteAllText(Path.Combine(_program + ".download", "elio-win-x64.zip"), "HALF");
+        Serve("elio-win-x64.zip", ZipOf("elio.exe", "NEW"));
+
+        await InstallAsync();
+
+        Assert.Equal("NEW", File.ReadAllText(_program));
+        Assert.False(Directory.Exists(_program + ".download"));
     }
 
     [Fact]

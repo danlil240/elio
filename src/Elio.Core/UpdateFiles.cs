@@ -18,6 +18,9 @@ public static class UpdateFiles
     /// <summary>The ending of the name a new program has while it is being put in place.</summary>
     public const string NewSuffix = ".new";
 
+    /// <summary>The ending of the name of the folder an update is downloaded into.</summary>
+    public const string DownloadSuffix = ".download";
+
     /// <summary>
     /// Writes the one file called <paramref name="fileName"/> out of a zip. The archive's own paths are never used: the
     /// file is looked for at the top of the archive or one folder down, which is where a release keeps it, and is
@@ -133,8 +136,8 @@ public static class UpdateFiles
     }
 
     /// <summary>
-    /// Deletes what an update left beside <paramref name="target"/>: the program it replaced and a new one that never
-    /// went in. A file that is still in use stays and is tried again at the next start. Never throws.
+    /// Deletes what an update left beside <paramref name="target"/>: the program it replaced, a new one that never
+    /// went in, and a download that was cut off. A file that is still in use stays and is tried again at the next start. Never throws.
     /// </summary>
     public static void RemoveLeftovers(string target)
     {
@@ -144,7 +147,7 @@ public static class UpdateFiles
             if (folder is null || !Directory.Exists(folder)) return;
 
             string name = Path.GetFileName(target);
-            foreach (string pattern in new[] { name + AsideSuffix + "*", name + NewSuffix })
+            foreach (string pattern in new[] { name + AsideSuffix + "*", name + NewSuffix, name + DownloadSuffix })
             {
                 foreach (string leftover in Directory.EnumerateFileSystemEntries(folder, pattern)) Delete(leftover);
             }
