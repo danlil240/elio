@@ -110,12 +110,33 @@ public partial class MainView : UserControl
 
     private Grid WideLayout()
     {
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions($"{SidebarWidth},*") };
+        // The first column is as wide as what is in it, so a list that is hidden leaves its room to the terminals.
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        HostList.Width = SidebarWidth;
         Grid.SetColumn(Workspace, 1);
         layout.Children.Add(HostList);
         layout.Children.Add(Workspace);
         return layout;
     }
+
+    /// <summary>Shows the server list beside the terminals, or hides it to give them its room. On a phone it lies over them.</summary>
+    internal void ShowServers(bool show)
+    {
+        if (_showDrawer is not null)
+        {
+            _showDrawer(show);
+            return;
+        }
+
+        // What had the keyboard in the list cannot be seen any more.
+        bool typedInto = HostList.IsKeyboardFocusWithin;
+        HostList.IsVisible = show;
+        Workspace.ServersHidden = !show;
+        if (!show && typedInto) Workspace.FocusActive();
+    }
+
+    // Opens the server list over the terminal, or closes it. Only a phone has one that lies there.
+    private Action<bool>? _showDrawer;
 
     // Closes the server list if it is open, and says whether it was. Only a phone has one that closes.
     private Func<bool>? _closeDrawer;
@@ -157,6 +178,7 @@ public partial class MainView : UserControl
 
         void Show(bool open) => HostList.IsVisible = scrim.IsVisible = open;
 
+        _showDrawer = Show;
         _closeDrawer = () =>
         {
             if (!HostList.IsVisible) return false;
@@ -301,6 +323,8 @@ public partial class MainView : UserControl
             case "tunnels": _ = ShowTunnelsAsync(); break;
             case "shortcuts": _ = ShowShortcutsAsync(); break;
             case "workspaces": _ = ShowWorkspacesAsync(); break;
+            case "ai-panel": Workspace.ToggleAiPanel(); break;
+            case "server-list": ShowServers(!HostList.IsVisible); break;
             case "font-larger": ChangeFontSize(AppServices.Settings.FontSize + 1); break;
             case "font-smaller": ChangeFontSize(AppServices.Settings.FontSize - 1); break;
             case "font-reset": ChangeFontSize(DefaultFontSize); break;
@@ -309,9 +333,11 @@ public partial class MainView : UserControl
         }
     }
 
-    private static void ChangeFontSize(double size)
+    private static void ChangeFontSize(double size) => Change(settings => settings.FontSize = Math.Clamp(size, 8, 32));
+
+    private static void Change(Action<AppSettings> change)
     {
-        AppServices.Settings.FontSize = Math.Clamp(size, 8, 32);
+        change(AppServices.Settings);
         AppServices.SaveSettings();
     }
 
@@ -388,9 +414,10 @@ public partial class MainView : UserControl
 
     public async Task ShowSettingsAsync()
     {
-        bool connect = false;
-        if (await Dialogs.EditSettingsAsync(AppServices.Settings, () => connect = true)) AppServices.SaveSettings();
+        bool connect = false, password = false;
+        if (await Dialogs.EditSettingsAsync(AppServices.Settings, () => connect = true, () => password = true)) AppServices.SaveSettings();
         if (connect) await Dialogs.ShowConnectAiToolAsync();
+        if (password) await SetVaultPasswordAsync();
     }
 
     /// <summary>Opens this computer's usual shell in a new tab.</summary>
@@ -408,15 +435,15 @@ public partial class MainView : UserControl
     {
         if (host is null) return;
 
-        if (!IsSsh(host))
+        if (!WorkspaceView.HasFiles(host))
         {
-            await Dialogs.ShowMessageAsync(L.T("Files"), L.T("The file panel only opens for SSH servers."));
+            await Dialogs.ShowMessageAsync(L.T("Files"), L.T("The file panel only opens for SSH and FTP servers."));
             return;
         }
 
         // The same server may be picked again: that is two folders of one machine side by side.
         HostEntry? other = null;
-        List<PaletteItem> items = HostList.Hosts.Where(IsSsh).Select(h => new PaletteItem(h.Name, HostListView.Describe(h), () => other = h))
+        List<PaletteItem> items = HostList.Hosts.Where(WorkspaceView.HasFiles).Select(h => new PaletteItem(h.Name, HostListView.Describe(h), () => other = h))
             .ToList();
 
         if (await Dialogs.ChooseAsync(items, L.T("Server to copy files to and from")) is not PaletteItem chosen) return;
@@ -504,6 +531,8 @@ public partial class MainView : UserControl
         ("history", L.T("Command history")),
         ("next-pane", L.T("Next pane")),
         ("previous-pane", L.T("Previous pane")),
+        ("ai-panel", L.T("AI tools beside the terminals")),
+        ("server-list", L.T("Server list on / off")),
         .. Enumerable.Range(1, ShortcutMap.TabShortcuts - 1).Select(tab => (ShortcutMap.TabAction(tab), L.T("Go to tab {0}", tab))),
         (ShortcutMap.TabAction(ShortcutMap.TabShortcuts), L.T("Go to the last tab")),
         ("new-window", L.T("New window")),
@@ -575,15 +604,26 @@ public partial class MainView : UserControl
         items.Add(new(L.T("Go to the next command"), L.T("Pane"), () => Workspace.GoToPrompt(older: false)));
         items.Add(new(L.T("Copy the last command's output"), L.T("Pane"), () => _ = Workspace.CopyLastOutputAsync()));
         items.Add(new(L.T("Mark commands in this shell (bash, zsh, PowerShell)"), L.T("Pane"), Workspace.MarkCommandsInActive));
+        items.Add(new(L.T("Time beside each line on / off"), L.T("App"), () => Change(settings => settings.LineTimes = !settings.LineTimes)));
+        items.Add(new(L.T("Line numbers on / off"), L.T("App"), () => Change(settings => settings.LineNumbers = !settings.LineNumbers)));
         items.Add(new(L.T("Take a picture of this terminal"), L.T("Pane"), Workspace.TakePictureOfActive));
         items.Add(new(L.T("Command history"), L.T("Pane"), () => _ = Workspace.ShowHistoryAsync()));
         items.AddRange(WorkspaceView.ModemChoices.Select(choice => new PaletteItem(choice.Title, L.T("Pane"), () => _ = Workspace.TransferWithModemAsync(choice))));
+        items.Add(new(L.T("Server list on / off"), L.T("App"), () => Run("server-list")));
         items.Add(new(L.T("Next pane"), L.T("Pane"), () => Workspace.FocusPane(1)));
         items.Add(new(L.T("Previous pane"), L.T("Pane"), () => Workspace.FocusPane(-1)));
+        if (AppServices.LocalShells.Count > 0) items.Add(new(L.T("Add a shell of your own"), L.T("Local shell"), () => _ = HostList.AddAsync(HostKind.Local)));
+        if (AiTools.CanRun)
+        {
+            items.Add(new(L.T("AI tools beside the terminals"), string.Join(", ", AiTools.All.Select(tool => tool.Name)), Workspace.OpenAiTool));
+            items.Add(new(L.T("Ask the AI tool about this"), L.T("Pane"), Workspace.AskAiTool));
+        }
+
         if (!AppServices.MobileLayout)
         {
             items.Add(new(L.T("New window"), L.T("App"), () => Run("new-window")));
             items.Add(new(L.T("Full screen on / off"), L.T("App"), () => Run("fullscreen")));
+            items.Add(new(L.T("Open Elio's data folder"), ElioPaths.DataDirectory, () => _ = DialogHost.OpenDataFolderAsync(this)));
         }
 
         if (UpdateCheck.IsOffered) items.Add(new(L.T("Check for updates"), L.T("App"), () => _ = UpdateCheck.CheckNowAsync(Workspace)));

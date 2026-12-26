@@ -26,6 +26,9 @@ internal sealed record McpTool(string Name, Func<string, McpSetupGuide>? Here, F
 /// </summary>
 internal static class McpSetup
 {
+    /// <summary>What Elio goes by among the MCP servers in a tool's own settings. The commands below have it as well.</summary>
+    internal const string Name = "elio";
+
     // A command may run for two minutes and a file may take ten to move. Codex gives up after one unless told otherwise.
     private const int CodexPatience = 660;
 
@@ -92,6 +95,13 @@ internal static class McpSetup
             program => File("~/.copilot/mcp-config.json", Program(program, "stdio")),
             (address, secret) => File("~/.copilot/mcp-config.json", Server(address, secret, "http"))),
         new(
+            "Antigravity CLI",
+            program => Run($"agy mcp add elio \"--\" {Quoted(program)} --mcp"),
+            (address, secret) => Run($"agy mcp add --type http --header \"Authorization: Bearer {secret}\" elio {address}")),
+
+        // Google has moved most people from this one to Antigravity CLI. Organizations with a Gemini Code Assist license and
+        // those who pay for an API key can still use it, so it stays.
+        new(
             "Gemini CLI",
             program => Run($"gemini mcp add --scope user elio {Quoted(program)} --mcp"),
             (address, secret) => Run($"gemini mcp add --scope user --transport http --header \"Authorization: Bearer {secret}\" elio {address}")),
@@ -99,7 +109,7 @@ internal static class McpSetup
             L.T("Another tool"),
             program => new McpSetupGuide(
                 L.T("Most tools take a configuration like this. Others ask for the program and its argument one by one."),
-                [new("JSON", Program(program, type: null)), new(L.T("Program"), program), new(L.T("Argument"), "--mcp")]),
+                [new("JSON", Program(program, type: null)), new(L.T("Program"), program), new(L.T("Argument"), McpServer.Argument)]),
             (address, secret) => new McpSetupGuide(
                 L.T("Most tools take a configuration like this. Others ask for the address and a header one by one, as a server of the type HTTP or streamable HTTP. A tool that takes no header can use the one address at the bottom."),
                 [
@@ -129,16 +139,24 @@ internal static class McpSetup
     // otherwise drops them on the way to a tool that npm installed, and the tool then takes --mcp for an option of its own.
     private static string Quoted(string path) => OperatingSystem.IsWindows() ? $"\"{path}\"" : "'" + path.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
-    private static string Program(string program, string? type) => Json(writer =>
+    /// <summary>The settings of a tool that runs in a window and is to reach that window.</summary>
+    /// <param name="more">What the tool wants to know besides.</param>
+    public static string ForWindow(AiToolLink link, string type, Action<Utf8JsonWriter>? more = null) =>
+        Program(link.Program, type, [McpServer.Argument, McpServer.WindowArgument, link.Address], more, AiTools.ServerName);
+
+    private static string Program(string program, string? type) => Program(program, type, [McpServer.Argument], null);
+
+    private static string Program(string program, string? type, string[] arguments, Action<Utf8JsonWriter>? more, string name = Name) => Json(name, writer =>
     {
         if (type is not null) writer.WriteString("type", type);
         writer.WriteString("command", program);
         writer.WriteStartArray("args");
-        writer.WriteStringValue("--mcp");
+        foreach (string argument in arguments) writer.WriteStringValue(argument);
         writer.WriteEndArray();
+        more?.Invoke(writer);
     });
 
-    private static string Server(string address, string secret, string? type) => Json(writer =>
+    private static string Server(string address, string secret, string? type) => Json(Name, writer =>
     {
         if (type is not null) writer.WriteString("type", type);
         writer.WriteString("url", address);
@@ -147,7 +165,7 @@ internal static class McpSetup
         writer.WriteEndObject();
     });
 
-    private static string Json(Action<Utf8JsonWriter> server)
+    private static string Json(string name, Action<Utf8JsonWriter> server)
     {
         using var buffer = new MemoryStream();
 
@@ -156,7 +174,7 @@ internal static class McpSetup
         {
             writer.WriteStartObject();
             writer.WriteStartObject("mcpServers");
-            writer.WriteStartObject("elio");
+            writer.WriteStartObject(name);
             server(writer);
             writer.WriteEndObject();
             writer.WriteEndObject();

@@ -68,12 +68,16 @@ public sealed class FilesPane : ContentPane
     /// <summary>The user whose files these are when it is another than the one who logs in.</summary>
     public string? OtherUser { get; internal init; }
 
+    /// <summary>The sides that show a server, each with the terminal it can follow.</summary>
+    internal IReadOnlyList<ServerSide> Sides { get; }
+
     internal override Border Frame { get; }
 
     internal FilesPane(HostEntry host, FilesView view, HostEntry? other = null) : base(host)
     {
         View = view;
         Other = other;
+        Sides = other is null ? [new ServerSide(view.Remote, host)] : [new ServerSide(view.Remote, host), new ServerSide(view.Local, other)];
         Frame = MakeFrame(view, ElioColors.Chrome);
     }
 
@@ -138,6 +142,18 @@ public sealed partial class TerminalPane : ContentPane
     /// <summary>The git repository that folder belongs to, if any.</summary>
     internal string? Repository { get; set; }
 
+    /// <summary>Which folder the shell on a server is in. Null for a terminal that is not on an SSH server, or not connected yet.</summary>
+    internal TerminalFolder? Folder { get; set; }
+
+    /// <summary>Whether a list of files goes where this terminal goes. Looked at on the thread output is read on.</summary>
+    internal bool IsFollowed
+    {
+        get => Volatile.Read(ref _followed);
+        set => Volatile.Write(ref _followed, value);
+    }
+
+    private bool _followed;
+
     /// <summary>
     /// How this pane gets its connection when it is not one of the kinds a saved entry describes,
     /// such as a tmux pane or a terminal someone else is sharing. Such panes are not restored at startup.
@@ -161,6 +177,15 @@ public sealed partial class TerminalPane : ContentPane
     /// <summary>That shell's connection, for ending it when the pane is closed on purpose.</summary>
     internal HostedShellTransport? Hosted { get; set; }
 
+    /// <summary>The SSH connection this terminal is on, while it is an ordinary one. Mosh leaves its own behind.</summary>
+    internal SshTransport? Ssh { get; set; }
+
+    /// <summary>Held by the paste whose files are on their way to the server, so that the next one waits for it.</summary>
+    internal SemaphoreSlim PasteTurn { get; } = new(1, 1);
+
+    /// <summary>Stops the files on their way there.</summary>
+    internal CancellationTokenSource? PasteCancel { get; set; }
+
     /// <summary>The local shell's process, for seeing what runs under it. Zero when there is none.</summary>
     internal int ShellProcessId { get; set; }
 
@@ -169,6 +194,11 @@ public sealed partial class TerminalPane : ContentPane
 
     /// <summary>The last notification the running program sent, shown under the terminal.</summary>
     internal string? Note { get; set; }
+
+    /// <summary>What the line under the terminal says for a few seconds, and what takes it away again.</summary>
+    internal string? ShortNote { get; set; }
+
+    internal IDisposable? ShortNoteEnds { get; set; }
 
     /// <summary>What the running program last said about its progress, to tell a task ending from one never started.</summary>
     internal ProgressState LastProgress { get; set; }
@@ -179,6 +209,7 @@ public sealed partial class TerminalPane : ContentPane
     {
         RetryWait?.Cancel();
         ConnectCancel?.Cancel();
+        PasteCancel?.Cancel();
         RetryAttempt = 0;
 
         // The room on the relay goes with the terminal it showed.
@@ -461,16 +492,8 @@ public sealed partial class TerminalPane : ContentPane
 
     internal void HideStatus() => _status.IsVisible = false;
 
-    /// <summary>
-    /// Fills the strip between the card's edge and the text with the terminal's own background, so the
-    /// text does not start right at the rounded corner and the strip does not show as a frame.
-    /// </summary>
-    internal void MatchInset()
-    {
-        uint color = View.Appearance.Theme.Background;
-        Container.Background = new SolidColorBrush(Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color));
-        TerminalBackdrop.Match(Container, color, View.Appearance.BackgroundOpacity);
-    }
+    /// <inheritdoc cref="TerminalBackdrop.MatchInset"/>
+    internal void MatchInset() => TerminalBackdrop.MatchInset(Container, View.Appearance);
 }
 
 public sealed class SplitNode : PaneNode
@@ -674,6 +697,9 @@ public sealed partial class WorkspaceView : UserControl
 
     // The room Windows takes at the right of the title bar for its four buttons: full screen, minimize, maximize and close.
     private const double CaptionButtonsWidth = 190;
+
+    // The room a Mac takes at the left of it for its three, where the server list is not under them.
+    private const double MacButtonsWidth = 78;
     private const double DragStartDistance = 6;
     private const double TearOffDistance = 48;
     private const int MaxReconnectDelaySeconds = 30;
@@ -693,6 +719,10 @@ public sealed partial class WorkspaceView : UserControl
     private readonly List<WorkspaceTab> _tabs = [];
     private readonly TabStripPanel _tabStrip = new() { SmallestTabWidth = AppServices.MobileLayout ? 56 : 44 };
     private readonly Border _tabTrack;
+    private readonly Border _titleBar;
+
+    // Brings the server list back, from the corner it leaves to the tabs.
+    private readonly Button _showServers;
     private readonly Panel _content = new();
     private readonly TextBlock _empty = new() { Text = AppServices.MobileLayout ? L.T("Tap a server in the list to connect.") : L.T("Double-click a server on the left to connect."), Foreground = ElioColors.TextMuted, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly Control _emptyState;
@@ -714,25 +744,6 @@ public sealed partial class WorkspaceView : UserControl
     private readonly Border _broadcastBar;
     private readonly Border _updateBar = new() { IsVisible = false, Tag = "update-bar" };
 
-    // Where the column of AI commands goes once it has been asked for.
-    private readonly Border _aiHolder = new() { IsVisible = false };
-
-    /// <summary>Whether the column that shows what AI tools run is open.</summary>
-    public bool AiPanelOpen => _aiHolder.IsVisible;
-
-    /// <summary>Opens the column beside the terminals that shows what AI tools run and what it printed.</summary>
-    public void ShowAiPanel()
-    {
-        if (_aiHolder.Child is null)
-        {
-            var panel = new AiActivityPanel();
-            panel.CloseRequested += () => _aiHolder.IsVisible = false;
-            _aiHolder.Child = panel;
-        }
-
-        _aiHolder.IsVisible = true;
-        _updateBar.IsVisible = false;
-    }
     private WorkspaceTab? _current;
     private WorkspaceTab? _previous;
     private readonly DispatcherTimer _agentTimer;
@@ -775,22 +786,29 @@ public sealed partial class WorkspaceView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Child = _tabStrip,
         };
-        var titleBar = new Border
+        _showServers = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconSidebar), L.T("Show the server list"), 26);
+        _showServers.Tag = "show-servers";
+        _showServers.Focusable = false;
+        _showServers.IsVisible = false;
+        _showServers.Margin = new Thickness(0, 0, 6, 0);
+        _showServers.Click += (_, _) => RunCommand?.Invoke("server-list");
+        DockPanel.SetDock(_showServers, Dock.Left);
+        _titleBar = new Border
         {
             Background = ElioColors.Window,
             Height = AppServices.MobileLayout ? TabHeight + 8 : 38,
-            Padding = new Thickness(AppServices.MobileLayout ? 46 : 6, 0, OperatingSystem.IsWindows() && !AppServices.MobileLayout ? CaptionButtonsWidth : 6, 0),
-            Child = _tabTrack,
+            Padding = TitleBarPadding(serversHidden: false),
+            Child = new DockPanel { Children = { _showServers, _tabTrack } },
         };
 
         _emptyState = BuildWelcome();
         AcceptServersWhenEmpty();
-        titleBar.PointerPressed += (_, e) =>
+        _titleBar.PointerPressed += (_, e) =>
         {
-            if (e.Source != titleBar || TopLevel.GetTopLevel(this) is not Window window) return;
+            if (e.Source != _titleBar || TopLevel.GetTopLevel(this) is not Window window) return;
 
             // Dragging takes the mouse over until the button is let go, so a double click has to be seen here, in its second press.
-            if (e.ClickCount == 2 && e.GetCurrentPoint(titleBar).Properties.IsLeftButtonPressed)
+            if (e.ClickCount == 2 && e.GetCurrentPoint(_titleBar).Properties.IsLeftButtonPressed)
             {
                 if (window.WindowState is WindowState.Normal or WindowState.Maximized)
                     window.WindowState = window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -815,9 +833,9 @@ public sealed partial class WorkspaceView : UserControl
         };
 
         var layout = new DockPanel();
-        DockPanel.SetDock(titleBar, Dock.Top);
+        DockPanel.SetDock(_titleBar, Dock.Top);
         DockPanel.SetDock(_broadcastBar, Dock.Top);
-        layout.Children.Add(titleBar);
+        layout.Children.Add(_titleBar);
         layout.Children.Add(_broadcastBar);
         DockPanel.SetDock(_updateBar, Dock.Top);
         layout.Children.Add(_updateBar);
@@ -835,6 +853,30 @@ public sealed partial class WorkspaceView : UserControl
         _agentTimer = new DispatcherTimer { Interval = AgentCheckInterval };
         _agentTimer.Tick += (_, _) => _ = CheckAgentsAsync();
         ShowCurrent();
+    }
+
+    /// <summary>
+    /// Whether the server list is hidden. The tabs begin in the corner of the window then, behind what the system has there
+    /// and a button that brings the list back.
+    /// </summary>
+    internal bool ServersHidden
+    {
+        get => _showServers.IsVisible;
+        set
+        {
+            _showServers.IsVisible = value;
+            _titleBar.Padding = TitleBarPadding(value);
+
+            // It speaks of the servers in the list.
+            _empty.IsVisible = !value;
+        }
+    }
+
+    private static Thickness TitleBarPadding(bool serversHidden)
+    {
+        if (AppServices.MobileLayout) return new Thickness(46, 0, 6, 0);
+
+        return new Thickness(serversHidden && OperatingSystem.IsMacOS() ? MacButtonsWidth : 6, 0, OperatingSystem.IsWindows() ? CaptionButtonsWidth : 6, 0);
     }
 
     /// <summary>
@@ -1045,8 +1087,11 @@ public sealed partial class WorkspaceView : UserControl
             pane.View.Suggestions = AppServices.Settings.SuggestCommands;
             pane.View.SyntaxColors = AppServices.Settings.HighlightCommands;
             pane.View.UnknownInRed = AppServices.Settings.HighlightUnknownCommands;
+            if (pane.View.Session is { } session) session.TakesClipboard = ProgramsMayCopy(pane);
         }
 
+        _ai?.MatchSettings();
+        FitAiPanel();
         WatchServerStatus();
     }
 
@@ -1058,7 +1103,7 @@ public sealed partial class WorkspaceView : UserControl
         if (_dialogs.IsVisible || !_shortcuts.Process(e, out string? action)) return;
 
         e.Handled = true;
-        if (action is null) return;
+        if (action is null || (AiPanelHasKeyboard && TakeInAiPanel(action))) return;
 
         switch (action)
         {
@@ -1081,6 +1126,7 @@ public sealed partial class WorkspaceView : UserControl
             case "picture": if (_current?.ActiveTerminal is TerminalPane shown) _ = TakePictureAsync(shown); break;
             case "next-pane": FocusPane(1); break;
             case "previous-pane": FocusPane(-1); break;
+            case "ai-panel": GoToAiTool(); break;
             default:
                 if (ShortcutMap.TabOf(action) is int place) SelectTabAt(place);
                 else RunCommand?.Invoke(action);
@@ -1088,16 +1134,27 @@ public sealed partial class WorkspaceView : UserControl
         }
     }
 
-    /// <summary>Gives the keyboard to the next pane of the tab in front, or to the one before it, going round at the ends.</summary>
+    /// <summary>
+    /// Gives the keyboard to the next pane of the tab in front, or to the one before it, going round at the ends. An AI tool
+    /// that runs beside them comes after the last one.
+    /// </summary>
     public void FocusPane(int direction)
     {
         if (_current is not WorkspaceTab tab) return;
 
         List<ContentPane> panes = tab.AllPanes.ToList();
-        if (panes.Count < 2) return;
+        int places = panes.Count + (AiPanelHasKeyboard || (AiPanelOpen && AiToolRuns) ? 1 : 0);
+        if (places < 2) return;
 
-        ContentPane next = panes[(panes.IndexOf(tab.Active) + direction + panes.Count) % panes.Count];
-        if (tab.Zoomed is not null)
+        int place = ((AiPanelHasKeyboard ? panes.Count : panes.IndexOf(tab.Active)) + direction + places) % places;
+        if (place == panes.Count)
+        {
+            _ai!.TakeKeyboard();
+            return;
+        }
+
+        ContentPane next = panes[place];
+        if (tab.Zoomed is not null && tab.Zoomed != next)
         {
             // The pane that fills the tab hides the one being moved to, which takes its place.
             RebuildVisual(tab);
@@ -1137,8 +1194,8 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (!await EnsureSecretsAsync(host)) return null;
 
-        // Null for a desktop: what callers do with the answer is only meant for a terminal.
-        if (host.Kind is HostKind.Rdp or HostKind.Vnc)
+        // Null for a desktop and for files: what callers do with the answer is only meant for a terminal.
+        if (host.Kind is HostKind.Rdp or HostKind.Vnc or HostKind.Ftp)
         {
             AddTab(CreateSessionPane(host, interactive: true));
             LayoutChanged();
@@ -1242,7 +1299,17 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     /// <summary>Empties the current pane's screen and history.</summary>
-    public void ClearActive() => _current?.ActiveTerminal?.View.Session?.Clear();
+    public void ClearActive()
+    {
+        if (_current?.ActiveTerminal is TerminalPane pane) Clear(pane);
+    }
+
+    private static void Clear(TerminalPane pane)
+    {
+        // A device on a serial port may take any byte for a part of the command, so it is sent none that was not typed.
+        if (pane.Host.Kind == HostKind.Serial) pane.View.Session?.Clear(null);
+        else pane.View.Clear();
+    }
 
     /// <summary>Closes every tab but this one.</summary>
     public async Task CloseOtherTabsAsync(WorkspaceTab keep)
@@ -1445,16 +1512,16 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (_current is not WorkspaceTab tab || !await HasFilesAsync(tab.Active.Host) || !await EnsureSecretsAsync(tab.Active.Host)) return null;
 
-        FilesPane pane = CreateFilesPane(tab.Active.Host);
+        // Beside a terminal they begin where it is.
+        FilesPane pane = CreateFilesPane(tab.Active.Host, wanted: tab.Active is TerminalPane terminal ? FolderOfAsync(terminal) : null);
         InsertBeside(tab, pane, Orientation.Horizontal);
         return pane;
     }
 
-    // The file panel talks SFTP, which only an SSH server has.
     private async Task<bool> HasFilesAsync(HostEntry host)
     {
-        if (host.Kind == HostKind.Ssh) return true;
-        await _dialogs.ShowMessageAsync(L.T("Files"), L.T("The file panel only opens for SSH servers."));
+        if (HasFiles(host)) return true;
+        await _dialogs.ShowMessageAsync(L.T("Files"), L.T("The file panel only opens for SSH and FTP servers."));
         return false;
     }
 
@@ -1501,18 +1568,18 @@ public sealed partial class WorkspaceView : UserControl
         await pane.ShutAsync();
     }
 
-    private FilesPane CreateFilesPane(HostEntry host, bool interactive = true, HostEntry? other = null, string? path = null)
+    private FilesPane CreateFilesPane(HostEntry host, bool interactive = true, HostEntry? other = null, string? path = null, Task<string?>? wanted = null)
     {
         FilesView? view = null;
         void Report(string text, Uri? url) => Dispatcher.UIThread.Post(() => view?.Remote.ShowNotice(text));
         void ReportOther(string text, Uri? url) => Dispatcher.UIThread.Post(() => view?.Local.ShowNotice(text));
 
-        var server = new FileServer(host.Name, cancellation => ConnectFilesAsync(host, Report, cancellation), (command, cancellation) => RunFilesCommandAsync(host, Report, command, cancellation), host.Id.ToString("N"));
-        view = other is null
-            ? new FilesView(server, null, _dialogs)
-            : new FilesView(server, new FileServer(other.Name, cancellation => ConnectFilesAsync(other, ReportOther, cancellation), (command, cancellation) => RunFilesCommandAsync(other, ReportOther, command, cancellation), other.Id.ToString("N")), _dialogs, sameServer: other.Id == host.Id);
+        view = new FilesView(FilesOf(host, Report), other is null ? null : FilesOf(other, ReportOther), _dialogs, sameServer: other?.Id == host.Id);
+        if (host.Kind == HostKind.Ftp) view.Remote.FirstFolder = host.Directory;
+        if (other?.Kind == HostKind.Ftp) view.Local.FirstFolder = other.Directory;
         var pane = new FilesPane(host, view, other) { Owner = this };
         view.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
+        ListenToSides(pane);
 
         // A server dragged from the list onto the left side takes that side over.
         view.Local.AcceptsServers = true;
@@ -1520,7 +1587,7 @@ public sealed partial class WorkspaceView : UserControl
         OfferOtherWays(pane);
 
         // Restored tabs shouldn't each stop the app to ask for a password.
-        _ = view.StartAsync(interactive || MissingSecrets(host).Count == 0, interactive || other is null || MissingSecrets(other).Count == 0, path);
+        _ = view.StartAsync(interactive || MissingSecrets(host).Count == 0, interactive || other is null || MissingSecrets(other).Count == 0, path, wanted);
         return pane;
     }
 
@@ -1600,7 +1667,7 @@ public sealed partial class WorkspaceView : UserControl
         get
         {
             List<ContentPane> panes = _tabs.SelectMany(t => t.AllPanes).ToList();
-            return (AppServices.Settings.ConfirmClose && panes.Any(IsLive)) || RunningTransfers(panes) > 0 || HasUnsavedChanges(panes);
+            return (AppServices.Settings.ConfirmClose && (AiToolRuns || panes.Any(IsLive))) || RunningTransfers(panes) > 0 || HasUnsavedChanges(panes);
         }
     }
 
@@ -1612,7 +1679,7 @@ public sealed partial class WorkspaceView : UserControl
     public async Task<bool> ConfirmCloseAllAsync(Action? beforeAsking = null)
     {
         List<ContentPane> panes = _tabs.SelectMany(t => t.AllPanes).ToList();
-        int busy = AppServices.Settings.ConfirmClose ? await CountBusyAsync(panes) : 0;
+        int busy = AppServices.Settings.ConfirmClose ? await CountBusyAsync(panes) + (AiToolRuns ? 1 : 0) : 0;
         if (busy == 0 && RunningTransfers(panes) == 0 && !HasUnsavedChanges(panes)) return true;
 
         beforeAsking?.Invoke();
@@ -1713,6 +1780,7 @@ public sealed partial class WorkspaceView : UserControl
         All.Remove(this);
         AppServices.SettingsChanged -= OnSettingsChanged;
         _agentTimer.Stop();
+        if (_ai is not null) await _ai.EndAsync();
         foreach (ContentPane pane in _tabs.SelectMany(t => t.AllPanes).ToList())
         {
             // Shells are only kept for tabs that will come back.
@@ -1831,7 +1899,7 @@ public sealed partial class WorkspaceView : UserControl
             if (!saved.Files) return host is null ? null : CreateSessionPane(host, interactive: false, saved.Directory, saved.ShellId);
 
             // Of two servers' files, one may have been deleted since. The other's then open the usual way.
-            HostEntry? other = saved.OtherHostId is Guid otherId && findHost(otherId) is { Kind: HostKind.Ssh } found ? found : null;
+            HostEntry? other = saved.OtherHostId is Guid otherId && findHost(otherId) is { } found && HasFiles(found) ? found : null;
             return host is not null ? CreateFilesPane(host, interactive: false, other)
                 : other is not null ? CreateFilesPane(other, interactive: false)
                 : null;
@@ -2041,7 +2109,11 @@ public sealed partial class WorkspaceView : UserControl
         return true;
     }
 
-    private bool NeedsSecret(HostEntry host) => host.Kind is HostKind.Ssh or HostKind.Rdp && LoginOf(host).NeedsSecret;
+    private bool NeedsSecret(HostEntry host) =>
+        (host.Kind is HostKind.Ssh or HostKind.Rdp && LoginOf(host).NeedsSecret)
+
+        // Without a user it is a server that lets everybody in, which wants no password from anybody.
+        || (host.Kind == HostKind.Ftp && host.User.Length > 0 && KnownSecret(host) is null);
 
     /// <summary>The servers to log in to, jump hosts first and the server itself last.</summary>
     /// <exception cref="InvalidOperationException">A jump host was deleted, or jump hosts point at each other.</exception>
@@ -2122,6 +2194,7 @@ public sealed partial class WorkspaceView : UserControl
         pane.View.InputTargets = () => InputTargetsFor(pane);
         pane.View.ZmodemHost = new PaneZmodemHost(pane);
         ConfigurePaste(pane);
+        ConfigurePastedFiles(pane);
         AcceptServers(pane);
         AddCloseButton(pane);
 
@@ -2131,11 +2204,7 @@ public sealed partial class WorkspaceView : UserControl
         pane.View.GridChanged += () => UpdateBar(pane);
         pane.View.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         pane.View.LinkRequested += link => _ = AppServices.OpenUrlAsync(pane.Owner, link);
-        pane.View.ZoomRequested += factor =>
-        {
-            AppServices.Settings.FontSize = Math.Clamp(Math.Round(AppServices.Settings.FontSize * factor), 8, 32);
-            AppServices.SaveSettings();
-        };
+        pane.View.ZoomRequested += Zoom;
 
         // A Windows shell reads paths its own way, unless it is one of the Unix shells that run there.
         bool windowsShell = host.Kind == HostKind.Local && OperatingSystem.IsWindows()
@@ -2144,7 +2213,9 @@ public sealed partial class WorkspaceView : UserControl
         // Each of the two Windows shells has a way of its own to write a path safely. Told apart by the program
         // the entry starts; one that is neither gets the form both of them read the same way.
         string program = host.Address;
-        pane.View.QuotePath = !windowsShell ? ShellQuote.Posix
+        bool insideWsl = host.Kind == HostKind.Local && OperatingSystem.IsWindows() && program.Contains("wsl", StringComparison.OrdinalIgnoreCase);
+        pane.View.QuotePath = insideWsl ? ShellQuote.Wsl
+            : !windowsShell ? ShellQuote.Posix
             : program.Contains("powershell", StringComparison.OrdinalIgnoreCase) || program.Contains("pwsh", StringComparison.OrdinalIgnoreCase) ? ShellQuote.PowerShell
             : program.Contains("cmd", StringComparison.OrdinalIgnoreCase) ? ShellQuote.Cmd
             : ShellQuote.Windows;
@@ -2157,6 +2228,8 @@ public sealed partial class WorkspaceView : UserControl
         };
         if (AppServices.MobileLayout) menu.Insert(0, MenuItemFor(L.T("Select text"), pane.View.SelectWithNextTouch));
         menu.Add(MenuItemFor(L.T("Find in output"), pane.ShowFind));
+        menu.Add(MenuItemFor(L.T("Clear screen and history"), () => Clear(pane)));
+        if (AiTools.CanRun) menu.Add(MenuItemFor(L.T("Ask the AI tool about this"), () => pane.Owner.AskAiToolAbout(pane)));
         if (host.Kind == HostKind.Ssh) menu.Add(MenuItemFor(L.T("Open files beside"), () => _ = pane.Owner.OpenFilesBesideAsync()));
         if (host.Kind == HostKind.Serial) menu.Add(MenuItemFor(L.T("Send hex"), () => _ = pane.Owner.SendHexAsync(pane)));
         menu.Add(ModemMenu(pane));
@@ -2180,6 +2253,13 @@ public sealed partial class WorkspaceView : UserControl
         return pane;
     }
 
+    /// <summary>Makes the text of every terminal so many times as large.</summary>
+    internal static void Zoom(double factor)
+    {
+        AppServices.Settings.FontSize = Math.Clamp(Math.Round(AppServices.Settings.FontSize * factor), 8, 32);
+        AppServices.SaveSettings();
+    }
+
     private static void OnSessionStarted(TerminalPane pane, TerminalSession session)
     {
         pane.RetryAttempt = 0;
@@ -2192,6 +2272,8 @@ public sealed partial class WorkspaceView : UserControl
         // These arrive on the thread output is read on. The pane may have moved to another window by then.
         session.Bell += () => Dispatcher.UIThread.Post(() => pane.Owner.OnAttention(pane, null));
         session.Notified += (title, body) => Dispatcher.UIThread.Post(() => pane.Owner.OnAttention(pane, body.Length > 0 ? body : title));
+        session.ClipboardWritten += text => Dispatcher.UIThread.Post(() => _ = pane.Owner.OnProgramCopiedAsync(pane, text));
+        session.TakesClipboard = ProgramsMayCopy(pane);
         session.Watcher = AppServices.Triggers;
         session.Triggered += hit =>
         {
@@ -2202,6 +2284,7 @@ public sealed partial class WorkspaceView : UserControl
         session.ProgressChanged += progress => Dispatcher.UIThread.Post(() => pane.Owner.OnProgress(pane, progress));
         session.CommandFinished += command => Dispatcher.UIThread.Post(() => pane.Owner.OnCommandFinished(pane, command));
         if (pane.Host.Kind == HostKind.Local) session.WorkingDirectoryChanged += reported => Dispatcher.UIThread.Post(() => pane.Owner.OnDirectory(pane, reported));
+        WatchFolderOf(pane, session);
 
         HostEntry host = pane.Host;
 
@@ -2441,18 +2524,19 @@ public sealed partial class WorkspaceView : UserControl
         pane.Owner.StartConnecting(pane);
     }
 
+    /// <summary>Where a connection leads and who logs in there, in a few words.</summary>
+    private static string AddressOf(HostEntry host) => host.Kind switch
+    {
+        HostKind.Telnet => $"{host.Address}:{host.Port}",
+        HostKind.Serial or HostKind.Local => host.Address,
+        _ => $"{Resolve(host).User}@{host.Address}",
+    };
+
     private static void UpdateBar(TerminalPane pane)
     {
         HostEntry host = pane.Host;
-        var parts = new List<string>
-        {
-            host.Kind switch
-            {
-                HostKind.Telnet => $"{host.Address}:{host.Port}",
-                HostKind.Serial or HostKind.Local => host.Address,
-                _ => $"{Resolve(host).User}@{host.Address}",
-            },
-        };
+        var parts = new List<string> { AddressOf(host) };
+        if (pane.ShortNote is { } said) parts.Add(said);
         if (Resolve(host).JumpHosts.Count is > 0 and int jumps) parts.Add(L.T("{0} jumps", jumps));
         if (pane.ServerReadout is { } readout) parts.Add(readout);
 
@@ -2469,22 +2553,22 @@ public sealed partial class WorkspaceView : UserControl
         pane.SetBar(string.Join("  ·  ", parts), pane.ForwardProblems.Count > 0);
     }
 
-    private static MenuItem MenuItemFor(string header, Action action)
+    internal static MenuItem MenuItemFor(string header, Action action)
     {
         var item = new MenuItem { Header = header };
         item.Click += (_, _) => action();
         return item;
     }
 
-    private void ConfigurePaste(TerminalPane pane) => pane.View.ConfirmPaste = text =>
-    {
-        int targets = InputTargetsFor(pane).Count();
-        return _dialogs.ConfirmAsync(
-            targets > 1 ? L.T("Pasting into {0} panes", targets) : L.T("Multi-line paste"),
-            L.T("The pasted text may run immediately:\n\n{0}", text.Length <= 300 ? text : text[..300] + "…"),
-            L.T("Paste"),
-            danger: true);
-    };
+    private void ConfigurePaste(TerminalPane pane) => pane.View.ConfirmPaste = text => ConfirmPasteAsync(text, InputTargetsFor(pane).Count());
+
+    /// <summary>Asks whether text that can be taken for typed commands is to be pasted.</summary>
+    /// <param name="targets">How many terminals it goes to.</param>
+    internal Task<bool> ConfirmPasteAsync(string text, int targets) => _dialogs.ConfirmAsync(
+        targets > 1 ? L.T("Pasting into {0} panes", targets) : L.T("Multi-line paste"),
+        L.T("The pasted text may run immediately:\n\n{0}", text.Length <= 300 ? text : text[..300] + "…"),
+        L.T("Paste"),
+        danger: true);
 
     private async Task ReconnectAsync(TerminalPane pane)
     {
@@ -2537,6 +2621,8 @@ public sealed partial class WorkspaceView : UserControl
     {
         HostEntry host = pane.Host;
 
+        pane.Ssh = null;
+
         // Taken by the terminal when this connection is made, so it is said before anything can arrive.
         pane.View.Charset = Charsets.AppliesTo(host.Kind, overMosh: host.Kind == HostKind.Ssh && Resolve(host).UseMosh) ? host.Charset : null;
         if (pane.OpenTransport is not null)
@@ -2566,7 +2652,7 @@ public sealed partial class WorkspaceView : UserControl
 
             // The console Windows gives a local shell rewrites what programs print, so tmux cannot talk through it.
             bool carriesTmux = host.Kind == HostKind.Telnet || (host.Kind == HostKind.Local && !OperatingSystem.IsWindows());
-            return Shareable(pane, carriesTmux ? WatchForTmux(opened) : opened, columns, rows);
+            return Shareable(pane, carriesTmux ? WatchForTmux(pane, opened) : opened, columns, rows);
         }
 
         void Report(string text, Uri? url) => Dispatcher.UIThread.Post(() => pane.ShowStatus(
@@ -2605,6 +2691,7 @@ public sealed partial class WorkspaceView : UserControl
             cancellation);
         pane.ForwardProblems = transport.ForwardProblems;
         pane.HideStatus();
+        pane.Ssh = transport;
         pane.ServerWatch = new ServerWatch(transport.ReadStatusAsync);
 
         // What the server has on its path, so that the commands typed can be told from what is not there.
@@ -2623,7 +2710,7 @@ public sealed partial class WorkspaceView : UserControl
             _ = Task.Run(async () => AppServices.Remember(await transport.ReadShellHistoryAsync(AppServices.SeededCommands, CancellationToken.None), host.Id.ToString("N")));
         }
 
-        return Shareable(pane, WatchForTmux(transport), columns, rows);
+        return Shareable(pane, WatchForTmux(pane, transport), columns, rows);
     }
 
     // Asks on the UI thread, because the transfer queue calls this from its own.
@@ -2748,7 +2835,8 @@ public sealed partial class WorkspaceView : UserControl
         // A server whose certificate did not make it trusted is asked about like any other, and is told why it came to that.
         string certificate = key.CertificateNote is { Length: > 0 } note ? "\n\n" + note : string.Empty;
 
-        if (AppServices.KnownHosts.Check(target.Host, target.Port, key.Fingerprint) == HostKeyStatus.Changed)
+        // One that has begun to encrypt since it was agreed to do without has shown no other key before.
+        if (AppServices.KnownHosts.Check(target.Host, target.Port, key.Fingerprint) == HostKeyStatus.Changed && !GoesWithoutEncryption(target))
         {
             return _dialogs.ConfirmAsync(
                 L.T("Host key changed"),
@@ -2797,6 +2885,7 @@ public sealed partial class WorkspaceView : UserControl
             (pane as RdpPane)?.ShowHeader(several);
         }
 
+        FindTerminals(tab);
         if (tab != _current) return;
 
         _broadcastBar.IsVisible = tab.Broadcast;
@@ -3065,7 +3154,17 @@ public sealed partial class WorkspaceView : UserControl
         closeOthers.Click += async (_, _) => await CloseOtherTabsAsync(tab);
         var reopen = new MenuItem { Header = L.T("Reopen closed tab"), IsEnabled = _closedTabs.Count > 0 };
         reopen.Click += (_, _) => ReopenClosedTab();
-        header.ContextMenu = new ContextMenu { ItemsSource = new[] { renameItem, colorItem, pinItem, beside, below, moveToWindow, reopen, closeOthers, closeItem } };
+        var desktopItem = new MenuItem { Header = L.T("Picture, sound and keyboard"), Tag = "tab-desktop" };
+        desktopItem.Click += (_, _) => _ = tab.Active is RdpPane desktop ? EditDesktopAsync(desktop) : Task.CompletedTask;
+        var attentionItem = new MenuItem { Header = L.T("Send Ctrl+Alt+Del"), Tag = "tab-attention" };
+        attentionItem.Click += (_, _) => (tab.Active as RdpPane)?.View.PressSecureAttention();
+        var menu = new ContextMenu { ItemsSource = new[] { renameItem, colorItem, pinItem, desktopItem, attentionItem, beside, below, moveToWindow, reopen, closeOthers, closeItem } };
+        menu.Opening += (_, _) =>
+        {
+            desktopItem.IsVisible = tab.Active is RdpPane { HasSettings: true };
+            attentionItem.IsVisible = tab.Active is RdpPane { MacScreen: false, View.IsAttached: true };
+        };
+        header.ContextMenu = menu;
         return header;
     }
 
@@ -3143,7 +3242,7 @@ public sealed partial class WorkspaceView : UserControl
         return track;
     }
 
-    private static Control DockRight(Control control)
+    internal static Control DockRight(Control control)
     {
         DockPanel.SetDock(control, Dock.Right);
         return control;

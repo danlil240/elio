@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Rendering.SceneGraph;
@@ -23,7 +24,9 @@ namespace Elio.UI.Terminal;
 /// <param name="CursorShape">The cursor's shape while the program in the terminal has not asked for one of its own.</param>
 /// <param name="CursorBlink">Whether that cursor blinks.</param>
 /// <param name="BackgroundOpacity">How much of the terminal's own background is painted, from 0.3 to 1. Below 1, what is behind the window shows through it, where the window can do that.</param>
-public sealed record TerminalAppearance(double FontSize, bool Ligatures, TerminalTheme Theme, bool CopyOnSelect, bool RightClickPaste, IReadOnlyList<(Regex Pattern, uint Color)> Highlights, string? FontFamily = null, int ScrollbackLines = AppSettings.DefaultScrollbackLines, TerminalCursor CursorShape = TerminalCursor.Block, bool CursorBlink = false, double BackgroundOpacity = 1)
+/// <param name="LineTimes">Whether the time each line was last written to stands beside it.</param>
+/// <param name="LineNumbers">Whether the number of each line stands beside it.</param>
+public sealed record TerminalAppearance(double FontSize, bool Ligatures, TerminalTheme Theme, bool CopyOnSelect, bool RightClickPaste, IReadOnlyList<(Regex Pattern, uint Color)> Highlights, string? FontFamily = null, int ScrollbackLines = AppSettings.DefaultScrollbackLines, TerminalCursor CursorShape = TerminalCursor.Block, bool CursorBlink = false, double BackgroundOpacity = 1, bool LineTimes = false, bool LineNumbers = false)
 {
     public static TerminalAppearance Default { get; } = new(14, true, TerminalTheme.Default, false, false, []);
 }
@@ -53,8 +56,12 @@ public sealed class TerminalView : Control
     private const double ScrollbarGrabWidth = 12;
     private const byte ScrollbarAlpha = 0x66;
 
+    // With less room for text than this many columns, there is none for what stands beside the lines.
+    private const int MinColumnsBesideGutter = 20;
+
     private readonly DispatcherTimer _blinkTimer;
     private TerminalRenderer? _renderer;
+    private LineGutter? _gutter;
     private TerminalSession? _session;
     private TerminalConnector? _pendingConnect;
     private TerminalAppearance _appearance = TerminalAppearance.Default;
@@ -273,18 +280,25 @@ public sealed class TerminalView : Control
     {
         TerminalMods mods = StickyMods;
         StickyMods = TerminalMods.None;
-        if (!TakeSuggestion(key, mods))
-        {
-            bool sent = false;
-            if (key is TerminalKey.Enter or TerminalKey.NumPadEnter) TrackKey(key, mods);
-            ForEachTarget(session => sent |= session.SendKey(key, mods, 0, null));
-            if (sent && key is not (TerminalKey.Enter or TerminalKey.NumPadEnter)) TrackKey(key, mods);
-
-            // A key on screen is let go as soon as it is tapped, which a program that asked for releases is told.
-            ForEachTarget(session => session.SendKey(key, mods, 0, null, TerminalKeyAction.Release));
-        }
-
+        _keyboard?.Break();
+        if (!TakeSuggestion(key, mods)) Tap(key, mods);
         Focus();
+    }
+
+    private void Tap(TerminalKey key, TerminalMods mods)
+    {
+        bool sent = false;
+        if (key is TerminalKey.Enter or TerminalKey.NumPadEnter) TrackKey(key, mods);
+        ForEachTarget(session => sent |= session.SendKey(key, mods, 0, null));
+        if (sent && key is not (TerminalKey.Enter or TerminalKey.NumPadEnter)) TrackKey(key, mods);
+
+        // A key on screen is let go as soon as it is tapped, which a program that asked for releases is told.
+        ForEachTarget(session => session.SendKey(key, mods, 0, null, TerminalKeyAction.Release));
+    }
+
+    private void Tap(Key key, int times)
+    {
+        for (int i = 0; i < times; i++) Tap(key switch { Key.Back => TerminalKey.Backspace, Key.Left => TerminalKey.ArrowLeft, _ => TerminalKey.ArrowRight }, TerminalMods.None);
     }
 
     /// <summary>
@@ -326,7 +340,7 @@ public sealed class TerminalView : Control
 
     /// <summary>Just under the cursor, where a list of the choices belongs. Null when there is no terminal.</summary>
     public Point? SuggestionAnchor => _session?.CursorCell() is (int column, int row)
-        ? new Point(column * CellSize.Width, (row + 1) * CellSize.Height)
+        ? new Point(TextLeft + (column * CellSize.Width), (row + 1) * CellSize.Height)
         : null;
 
     private string[] Choices()
@@ -455,6 +469,7 @@ public sealed class TerminalView : Control
     /// <summary>Follows pasted text. A new line in it is not Enter: the shell may be holding the whole paste for editing.</summary>
     private void TrackPaste(string text)
     {
+        _keyboard?.Break();
         if (_session?.AlternateScreen != false)
         {
             _typed.Invalidate();
@@ -519,8 +534,15 @@ public sealed class TerminalView : Control
         if (TypedLine.Echoed(line, session.TextBeforeCursor(), settled: false)) history.Add(line, HistoryScope);
     }
 
-    /// <summary>Sends typed text, turning it into the control or escape sequence a waiting Ctrl or Alt asks for.</summary>
-    public void TypeWithSticky(string text)
+    /// <summary>Types a character that has a key of its own on the screen.</summary>
+    public void TapText(string text)
+    {
+        _keyboard?.Break();
+        EnterText(text);
+    }
+
+    // Sends typed text, turning it into the control or escape sequence a waiting Ctrl or Alt asks for.
+    private void TypeWithSticky(string text)
     {
         TerminalMods mods = StickyMods;
         StickyMods = TerminalMods.None;
@@ -547,7 +569,20 @@ public sealed class TerminalView : Control
     /// <summary>Asked before pasting text that would run as soon as it arrives.</summary>
     public Func<string, Task<bool>>? ConfirmPaste { get; set; }
 
-    public TerminalView()
+    /// <summary>
+    /// Takes files that were pasted or dropped here. The programs in a terminal can be on another computer, where the path a
+    /// file has on this one leads nowhere. Without it that path is entered.
+    /// </summary>
+    internal Func<IReadOnlyList<IStorageItem>, Task>? FilesPasted { get; set; }
+
+    /// <summary>Takes a picture that was on the clipboard. A terminal has no way to be given one other than as a file.</summary>
+    internal Func<Bitmap, Task>? PicturePasted { get; set; }
+
+    public TerminalView() : this(AppServices.MobileLayout)
+    {
+    }
+
+    internal TerminalView(bool phone)
     {
         // A terminal grid runs left to right whatever language the rest of the app is in.
         FlowDirection = FlowDirection.LeftToRight;
@@ -566,9 +601,9 @@ public sealed class TerminalView : Control
         SeeThrough.Follow(this, MatchBackgroundToWindow);
 
         // What makes a phone bring its keyboard up when the terminal is tapped.
-        if (AppServices.MobileLayout)
+        if (phone)
         {
-            var client = _keyboard = new KeyboardClient(this);
+            var client = _keyboard = new PhoneKeyboard(this, EnterFromKeyboard, Tap);
             AddHandler(TextInputMethodClientRequestedEvent, (_, e) => e.Client = client);
         }
         else
@@ -611,13 +646,23 @@ public sealed class TerminalView : Control
     }
 
     private (int Columns, int Rows) GridSize(TerminalFonts fonts) =>
-        (Math.Max(2, (int)(Bounds.Width / fonts.CellWidth)), Math.Max(1, (int)(Bounds.Height / fonts.CellHeight)));
+        (Math.Max(2, (int)((Bounds.Width - TextLeft) / fonts.CellWidth)), Math.Max(1, (int)(Bounds.Height / fonts.CellHeight)));
+
+    /// <summary>What is drawn beside the lines, if that is wanted and there is room for it.</summary>
+    private LineGutter? Gutter =>
+        _gutter is LineGutter gutter && Bounds.Width >= gutter.Width + (MinColumnsBesideGutter * _renderer!.Fonts.CellWidth) ? gutter : null;
+
+    /// <summary>How far from the left edge the text begins.</summary>
+    private double TextLeft => Gutter?.Width ?? 0;
+
+    /// <summary>A point of this view as one of the text in it. What is beside the lines counts as their beginning.</summary>
+    private Point InText(Point point) => point.WithX(Math.Max(0, point.X - TextLeft));
 
     private TerminalPixels Pixels()
     {
         TerminalFonts fonts = _renderer!.Fonts;
         return new TerminalPixels(
-            (int)(Bounds.Width * fonts.Scale),
+            (int)((Bounds.Width - TextLeft) * fonts.Scale),
             (int)(Bounds.Height * fonts.Scale),
             (int)(fonts.CellWidth * fonts.Scale),
             (int)(fonts.CellHeight * fonts.Scale));
@@ -691,6 +736,7 @@ public sealed class TerminalView : Control
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         _renderer = new TerminalRenderer(TerminalFonts.For(scale, _appearance.FontSize, _appearance.FontFamily), _appearance.Ligatures, _appearance.Highlights, _appearance.Theme.SelectionBackground);
         _renderer.BackgroundAlpha = (float)SeeThrough.AlphaFor(this, _appearance.BackgroundOpacity);
+        _gutter = _appearance.LineTimes || _appearance.LineNumbers ? new LineGutter(_renderer.Fonts, _appearance.LineTimes, _appearance.LineNumbers) : null;
     }
 
     // Only some windows can show what is behind them, and a window can stop being one of them while it is open.
@@ -729,33 +775,7 @@ public sealed class TerminalView : Control
     }
 
     public override void Render(DrawingContext context) =>
-        context.Custom(new DrawOperation(this, new Rect(Bounds.Size), IsFocused, _cursorOn, IsFocused && _composition is null ? SuggestedRest() : NoSuggestion(), CurrentInput(), _session?.TypingAtPrompt == true, _composition));
-
-    /// <summary>
-    /// Tells the on-screen keyboard that this is somewhere to type. A terminal has no text of its own to
-    /// offer for prediction or correction, so the keyboard is given none and what is typed goes straight through.
-    /// </summary>
-    private sealed class KeyboardClient(TerminalView owner) : TextInputMethodClient
-    {
-        public override Visual TextViewVisual => owner;
-
-        /// <summary>Asks the system to bring the on-screen keyboard up.</summary>
-        public void Show() => RaiseInputPaneActivationRequested();
-
-        public override bool SupportsPreedit => false;
-
-        public override bool SupportsSurroundingText => false;
-
-        public override string SurroundingText => string.Empty;
-
-        public override Rect CursorRectangle => new(0, Math.Max(0, owner.Bounds.Height - 1), 1, 1);
-
-        public override TextSelection Selection
-        {
-            get => default;
-            set { }
-        }
-    }
+        context.Custom(new DrawOperation(this, new Rect(Bounds.Size), IsFocused, _cursorOn, IsFocused && _composition is null ? SuggestedRest() : NoSuggestion(), CurrentInput(), _session?.TypingAtPrompt == true, _composition, Gutter));
 
     /// <summary>
     /// What lets an input method for Chinese, Japanese or Korean write into the terminal. It says where the cursor is,
@@ -777,7 +797,7 @@ public sealed class TerminalView : Control
             get
             {
                 Size cell = owner.CellSize;
-                return new Rect(owner._cursorCell.Column * cell.Width, owner._cursorCell.Row * cell.Height, cell.Width, cell.Height);
+                return new Rect(owner.TextLeft + (owner._cursorCell.Column * cell.Width), owner._cursorCell.Row * cell.Height, cell.Width, cell.Height);
             }
         }
 
@@ -833,7 +853,7 @@ public sealed class TerminalView : Control
         }, wait));
     }
 
-    private sealed class DrawOperation(TerminalView owner, Rect bounds, bool focused, bool cursorOn, string? ghost, InputHighlight? input, bool typingAtPrompt, Composition? composition) : ICustomDrawOperation
+    private sealed class DrawOperation(TerminalView owner, Rect bounds, bool focused, bool cursorOn, string? ghost, InputHighlight? input, bool typingAtPrompt, Composition? composition, LineGutter? gutter) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
 
@@ -851,7 +871,7 @@ public sealed class TerminalView : Control
             if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not ISkiaSharpApiLeaseFeature feature) return;
 
             using ISkiaSharpApiLease lease = feature.Lease();
-            if (renderer.Draw(lease.SkCanvas, session, (float)bounds.Width, (float)bounds.Height, focused, cursorOn, ghost, input, typingAtPrompt, composition) is not TerminalFrame frame) return;
+            if (renderer.Draw(lease.SkCanvas, session, (float)bounds.Width, (float)bounds.Height, focused, cursorOn, ghost, input, typingAtPrompt, composition, gutter) is not TerminalFrame frame) return;
 
             owner._cursorBlinks = frame.CursorBlinking;
 
@@ -891,26 +911,60 @@ public sealed class TerminalView : Control
         }
     }
 
-    // Typed rather than pasted: a path is not something that should arrive wrapped in paste markers.
     private void OnFilesDropped(object? sender, DragEventArgs e)
     {
         if (_session is null || e.DataTransfer.TryGetFiles() is not { Length: > 0 } items) return;
 
-        var paths = items.Select(i => i.TryGetLocalPath()).OfType<string>().Select(QuotePath).ToList();
-        if (paths.Count == 0) return;
-
-        // One of the names cannot be written safely for this shell. Typing the others would leave a command
-        // line that looks complete and is not, so nothing is typed.
         e.Handled = true;
-        if (paths.Contains(null)) return;
-
-        Type(string.Join(' ', paths) + " ");
+        _ = PasteFilesAsync(items);
         Focus();
-        e.Handled = true;
+    }
+
+    private Task PasteFilesAsync(IReadOnlyList<IStorageItem> items)
+    {
+        if (FilesPasted is not null) return FilesPasted(items);
+
+        EnterPaths(items.Select(i => i.TryGetLocalPath()).OfType<string>());
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Enters the paths of files on this computer, each written so that the shell here takes it as a name.</summary>
+    /// <returns>
+    /// False where one of them cannot be written safely for this shell. Then none is: with the others alone the command line
+    /// would look complete and not be.
+    /// </returns>
+    internal bool EnterPaths(IEnumerable<string> paths)
+    {
+        // On Linux and a Mac a name can hold a line break or an escape character, and what stands after one would be read as
+        // typed by the user.
+        var quoted = paths.Select(p => p.Any(char.IsControl) ? null : QuotePath(p)).ToList();
+        if (quoted.Count == 0 || quoted.Contains(null)) return false;
+
+        string text = string.Join(' ', quoted) + " ";
+        RestartBlink();
+        TrackPaste(text);
+        ForEachTarget(session => session.Paste(text));
+        return true;
+    }
+
+    /// <summary>
+    /// Enters paths on a server, as they were written for its shell, in this terminal alone: a file that was sent to one
+    /// server is not on the others that typing may reach.
+    /// </summary>
+    /// <remarks>
+    /// Pasted and not typed, here as in <see cref="EnterPaths"/>. For a shell that makes no difference, since a path is one
+    /// line. A program that takes pictures, as AI tools do, looks for a path in what is pasted.
+    /// </remarks>
+    internal void EnterServerPaths(string paths)
+    {
+        RestartBlink();
+        TrackPaste(paths + " ");
+        _session?.Paste(paths + " ");
     }
 
     private Uri? LinkAt(Point point)
     {
+        if (point.X < TextLeft) return null;
         var (column, row) = CellAt(point);
 
         // A link the program marked as one (OSC 8) comes first; it may sit on text that is not an address at all.
@@ -947,12 +1001,13 @@ public sealed class TerminalView : Control
     {
         TerminalFonts fonts = _renderer!.Fonts;
         var (columns, rows) = GridSize(fonts);
-        return (Math.Clamp((int)(point.X / fonts.CellWidth), 0, columns - 1), Math.Clamp((int)(point.Y / fonts.CellHeight), 0, rows - 1));
+        return (Math.Clamp((int)(InText(point).X / fonts.CellWidth), 0, columns - 1), Math.Clamp((int)(point.Y / fonts.CellHeight), 0, rows - 1));
     }
 
     private void UpdateSelection(SelectionPhase phase, Point point)
     {
         var (column, row) = CellAt(point);
+        point = InText(point);
         double scale = _renderer!.Fonts.Scale;
         _session!.UpdateSelection(phase, column, row, point.X * scale, point.Y * scale, Pixels(), GridSize(_renderer.Fonts).Columns);
     }
@@ -960,6 +1015,7 @@ public sealed class TerminalView : Control
     private void ReportMouse(MouseAction action, MouseButton button, KeyModifiers modifiers, Point point, bool anyPressed)
     {
         double scale = _renderer!.Fonts.Scale;
+        point = InText(point);
         _session!.SendMouse(action, button, KeyMap.Mods(modifiers), (float)(point.X * scale), (float)(point.Y * scale), Pixels(), anyPressed);
     }
 
@@ -971,7 +1027,7 @@ public sealed class TerminalView : Control
         _ => MouseButton.None,
     };
 
-    private KeyboardClient? _keyboard;
+    private readonly PhoneKeyboard? _keyboard;
 
     /// <summary>Whether this is a phone, where typing needs the on-screen keyboard brought up.</summary>
     public bool HasScreenKeyboard => _keyboard is not null;
@@ -1115,22 +1171,28 @@ public sealed class TerminalView : Control
         if (_mouseCaptured) ReportMouse(MouseAction.Motion, _mouseButton, e.KeyModifiers, position, anyPressed: true);
         else if (_session.MouseTracking) ReportMouse(MouseAction.Motion, MouseButton.None, e.KeyModifiers, position, anyPressed: false);
 
-        ShowLinkUnderPointer(position, e.KeyModifiers);
+        ShowWhatIsUnderPointer(position, e.KeyModifiers);
     }
 
-    private Uri? _hoveredLink;
+    private (StandardCursorType Pointer, string? Tip) _hovered = (StandardCursorType.Ibeam, null);
 
     // With Ctrl held, a link shows the hand and says where it goes. A program can put an OSC 8 link on any text, so
-    // the address is shown before it is clicked, not only after.
-    private void ShowLinkUnderPointer(Point position, KeyModifiers modifiers)
+    // the address is shown before it is clicked, not only after. Beside the lines there is no room for the day one was
+    // written, so that is shown to a pointer that rests there.
+    private void ShowWhatIsUnderPointer(Point position, KeyModifiers modifiers)
     {
-        Uri? link = modifiers.HasFlag(KeyModifiers.Control) ? LinkAt(position) : null;
-        if (link == _hoveredLink) return;
+        (StandardCursorType Pointer, string? Tip) now = (StandardCursorType.Ibeam, null);
+        if (Gutter is LineGutter gutter && position.X < gutter.Width)
+            now = (StandardCursorType.Arrow, gutter.WrittenAt(CellAt(position).Row) is DateTime written ? $"{written.ToLocalTime():F}" : null);
+        else if (modifiers.HasFlag(KeyModifiers.Control) && LinkAt(position) is Uri link)
+            now = (StandardCursorType.Hand, link.AbsoluteUri);
 
-        _hoveredLink = link;
-        Cursor = new Cursor(link is null ? StandardCursorType.Ibeam : StandardCursorType.Hand);
-        ToolTip.SetTip(this, link?.AbsoluteUri);
-        ToolTip.SetIsOpen(this, link is not null);
+        if (now == _hovered) return;
+
+        if (now.Pointer != _hovered.Pointer) Cursor = new Cursor(now.Pointer);
+        _hovered = now;
+        ToolTip.SetTip(this, now.Tip);
+        ToolTip.SetIsOpen(this, now.Pointer == StandardCursorType.Hand);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -1199,6 +1261,7 @@ public sealed class TerminalView : Control
     protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         base.OnGotFocus(e);
+        _keyboard?.Clear();
         _cursorOn = true;
         _blinkTimer.Start();
         InvalidateVisual();
@@ -1241,21 +1304,55 @@ public sealed class TerminalView : Control
         return true;
     }
 
-    /// <summary>Pastes from the clipboard. The keyboard shortcut and the menu both end up here, exactly once.</summary>
+    /// <summary>Empties the screen and the history. What is being typed at the prompt stays.</summary>
+    public void Clear()
+    {
+        if (_session is not TerminalSession session) return;
+
+        // cmd.exe has no key for it: it takes Ctrl+L for a character of the command, and shows it. It has a command instead,
+        // which is typed in place of the line, and the line again after it. Where that is not known for sure, it is left alone.
+        if (session.AlternateScreen || CmdPrompt.LineAfter(session.LineBeforeCursor() ?? string.Empty) is not string line) session.Clear();
+        else session.Clear(line == _typed.Text ? new string('\x7f', line.Length) + "cls\r" + line : null);
+    }
+
+    /// <summary>
+    /// Pastes what is on the clipboard: text, files or a picture. The keyboard shortcut and the menu both end up here,
+    /// exactly once.
+    /// </summary>
     public async Task PasteAsync()
     {
         if (_session is null || TopLevel.GetTopLevel(this)?.Clipboard is not IClipboard clipboard) return;
-        if (await ReadClipboardAsync(clipboard) is { Length: > 0 } text) await PasteTextAsync(text);
+
+        switch (await ReadClipboardAsync(clipboard))
+        {
+            case string text:
+                await PasteTextAsync(text);
+                break;
+            case IStorageItem[] files:
+                await PasteFilesAsync(files);
+                break;
+            case Bitmap picture:
+                using (picture)
+                {
+                    if (PicturePasted is not null) await PicturePasted(picture);
+                }
+
+                break;
+        }
     }
 
     // Another program can hold the system clipboard for a moment, and a paste that silently does nothing is the worst outcome.
-    private static async Task<string?> ReadClipboardAsync(IClipboard clipboard)
+    private static async Task<object?> ReadClipboardAsync(IClipboard clipboard)
     {
         for (int attempt = 1; ; attempt++)
         {
             try
             {
+                // Files first, since some systems put their names beside them as text. A picture last, since what is copied
+                // from a document or a table can have a picture of itself with it, and then it is the text that is wanted.
+                if (await clipboard.TryGetFilesAsync() is { Length: > 0 } files) return files;
                 if (await clipboard.TryGetTextAsync() is { Length: > 0 } text) return text;
+                if (await clipboard.TryGetBitmapAsync() is Bitmap picture) return picture;
             }
             catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException && attempt < ClipboardAttempts)
             {
@@ -1282,6 +1379,7 @@ public sealed class TerminalView : Control
     public void Type(string text)
     {
         RestartBlink();
+        _keyboard?.Break();
         TrackText(text);
         ForEachTarget(session => session.SendText(text));
     }
@@ -1308,6 +1406,12 @@ public sealed class TerminalView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (_keyboard?.Takes(e) == true)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (_session is null) return;
 
         // The input method has taken this key for what it is composing: Backspace takes a letter off that, and Enter
@@ -1470,12 +1574,29 @@ public sealed class TerminalView : Control
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
+        if (_keyboard is not null)
+        {
+            _keyboard.Enter(e.Text ?? string.Empty);
+            e.Handled = true;
+            return;
+        }
+
         if (_session is null || string.IsNullOrEmpty(e.Text)) return;
         EnterText(e.Text);
         e.Handled = true;
 
         // The text the keys were waiting for.
         if (_waitingKeys.Count > 0) SendWaitingKeys();
+    }
+
+    // Some keyboards send Enter as text. More than one line at once is something they had on their own clipboard.
+    private void EnterFromKeyboard(string text)
+    {
+        if (_session is null) return;
+
+        if (text == "\n") Tap(TerminalKey.Enter, TerminalMods.None);
+        else if (text.Contains('\n')) _ = PasteTextAsync(text);
+        else EnterText(text);
     }
 
     private void EnterText(string typed)

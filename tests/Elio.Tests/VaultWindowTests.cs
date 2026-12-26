@@ -116,6 +116,46 @@ public sealed class VaultWindowTests : IDisposable
         Assert.Equal("the server's own password", vault.Get(_server));
     });
 
+    /// <summary>
+    /// The tabs of last time come back once the vault is open. Closed before that, Elio saved that it had none.
+    /// </summary>
+    [EngineFact]
+    public void ClosedAtTheQuestionForThePassword_ElioKeepsTheTabsOfLastTime() => _app.Run(window =>
+    {
+        List<TabLayout> Tabs() => WindowDriver.Saved<SessionLayout>("LayoutStore").Tabs;
+
+        using var server = new GreetingServer();
+        _ = window.View.Workspace.OpenAsync(server.Entry);
+        window.Until(() => window.View.Workspace.LiveConnections == 1, "the connection");
+        SetPassword(window, First);
+        AppServices.SaveLayout();
+        Assert.Equal(server.Entry.Id, Assert.Single(Tabs()).Root.HostId);
+        window.Window.CloseWithoutAsking();
+        window.Settle();
+
+        // The next start, which is given up.
+        WindowDriver.ShutTheVault();
+        var next = new MainWindow();
+        next.Show();
+        var again = new WindowDriver(next);
+        _ = next.View.OpenVaultThenRestoreAsync();
+        again.Settle();
+        Assert.Contains(L.T("Unlock the vault"), WindowDriver.Texts(again.Dialogs));
+        Assert.True(again.CloseFromOutside());
+        Assert.Equal(server.Entry.Id, Assert.Single(Tabs()).Root.HostId);
+
+        // Once the question is answered, what is open counts again.
+        var last = new MainWindow();
+        last.Show();
+        var driver = new WindowDriver(last);
+        Task start = last.View.OpenVaultThenRestoreAsync();
+        driver.Settle();
+        Answer(driver, First);
+        driver.Until(() => start.IsCompleted, "the vault to open");
+        AppServices.SaveLayout();
+        Assert.Empty(Tabs());
+    });
+
     [Fact]
     public void AtTheStart_ThePasswordIsAskedForUntilItIsRight() => _app.Run(window =>
     {
@@ -142,6 +182,103 @@ public sealed class VaultWindowTests : IDisposable
         Assert.False(window.Dialogs.IsVisible);
         Assert.False(vault.IsLocked);
         Assert.Equal("the server's own password", vault.Get(_server));
+    });
+
+    /// <summary>
+    /// A phone can need ten seconds to make the key from the password. With the form gone meanwhile it looked as if the
+    /// vault were open, and a server opened then asked for the password that was saved for it.
+    /// </summary>
+    [Fact]
+    public void WhileThePasswordIsTried_TheFormStaysUp() => _app.Run(window =>
+    {
+        var tries = new List<(string Typed, TaskCompletionSource<string?> Verdict)>();
+        Task<CredentialAnswer?> Ask() => window.Dialogs.AskCredentialsAsync("Title", "Note", [new CredentialField("Password", Secret: true)], false, false, "Go", check: typed =>
+        {
+            tries.Add((typed[0], new TaskCompletionSource<string?>()));
+            return tries[^1].Verdict.Task;
+        });
+        Button Go() => window.Find<Button>("primary", window.Dialogs);
+
+        Task<CredentialAnswer?> answer = Ask();
+        window.Settle();
+        Answer(window, "one");
+        Assert.False(Go().IsEnabled);
+        window.Find<TextBox>("credential-0", window.Dialogs).Focus();
+        window.Press(PhysicalKey.Enter);
+        Assert.Equal("one", Assert.Single(tries).Typed);
+        Assert.False(answer.IsCompleted);
+
+        // Wrong: it says so, and what is typed next takes the place of what was typed before.
+        tries[0].Verdict.SetResult("That was wrong.");
+        window.Settle();
+        Assert.Contains("That was wrong.", WindowDriver.Texts(window.Dialogs));
+        Assert.DoesNotContain("Note", WindowDriver.Texts(window.Dialogs));
+        TextBox box = window.Find<TextBox>("credential-0", window.Dialogs);
+        Assert.True(Go().IsEnabled && box.IsFocused);
+        Assert.Equal("one", box.SelectedText);
+
+        Answer(window, "two");
+        tries[1].Verdict.SetResult(null);
+        window.Until(() => answer.IsCompleted, "the answer");
+        Assert.Equal("two", Assert.Single(answer.Result!.Values));
+        Assert.False(window.Dialogs.IsVisible);
+
+        // Nobody has to wait for it.
+        answer = Ask();
+        window.Settle();
+        Answer(window, "three");
+        window.Press(PhysicalKey.Escape);
+        window.Until(() => answer.IsCompleted, "the form to go");
+        Assert.Null(answer.Result);
+        tries[2].Verdict.SetResult(null);
+        window.Settle();
+        Assert.False(window.Dialogs.IsVisible);
+    });
+
+    /// <summary>
+    /// The settings name the folder, and lead to a password that opens the vault wherever that folder is taken. Only
+    /// Windows binds a key that has a password to the computer as well, so only there is something to choose.
+    /// </summary>
+    [WindowsFact]
+    public void TheSettings_SayWhereEverythingIs_AndLeadToAPasswordThatOpensItElsewhere() => _app.Run(window =>
+    {
+        Vault vault = AppServices.Vault;
+        string onlyHere = L.T("The saved passwords in it open only for you on this computer. With a password of its own, the vault can open on other computers too.");
+        string everywhere = L.T("The saved passwords in it open on any computer, with the vault's password.");
+        window.Run(L.T("Settings"));
+        Assert.Equal(ElioPaths.DataDirectory, window.Find<TextBox>("data-folder", window.Dialogs).Text);
+        Assert.Contains(onlyHere, WindowDriver.Texts(window.Dialogs));
+
+        Button set = window.Find<Button>("vault-password", window.Dialogs);
+        Assert.Equal(L.T("Save and set a password for the vault…"), set.Content);
+        window.Click(set);
+        window.Settle();
+        Assert.Contains(L.T("Set a password for the vault"), WindowDriver.Texts(window.Dialogs));
+
+        CheckBox elsewhere = window.Find<CheckBox>("vault-elsewhere", window.Dialogs);
+        Assert.False(elsewhere.IsChecked);
+        window.Click(elsewhere);
+        Answer(window, First, First);
+        ReadMessage(window, L.T("The vault has a password now. Elio asks for it each time it starts."));
+        Assert.True(vault.OpensElsewhere);
+        Assert.Equal("the server's own password", vault.Get(_server));
+
+        window.Run(L.T("Settings"));
+        Assert.Contains(everywhere, WindowDriver.Texts(window.Dialogs));
+        Assert.DoesNotContain(onlyHere, WindowDriver.Texts(window.Dialogs));
+        Assert.Empty(window.All<Button>("vault-password", window.Dialogs));
+        window.Press(PhysicalKey.Escape);
+
+        // Changed, it opens where it did before, unless that is changed with it.
+        window.Run(L.T("Change the vault's password"));
+        elsewhere = window.Find<CheckBox>("vault-elsewhere", window.Dialogs);
+        Assert.True(elsewhere.IsChecked);
+        window.Click(elsewhere);
+        Answer(window, First, Second, Second);
+        ReadMessage(window, L.T("The vault's password was changed."));
+        Assert.False(vault.OpensElsewhere);
+        Assert.True(vault.IsPassword(Second));
+        Assert.True(window.Offers(L.T("Open Elio's data folder")));
     });
 
     [Fact]

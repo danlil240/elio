@@ -47,6 +47,10 @@ public sealed class TmuxGatewayTransport(ITerminalTransport inner) : ITerminalTr
 
     public string? Description => inner.Description;
 
+    public bool Repeats => inner.Repeats;
+
+    public bool KeepsScreen => inner.KeepsScreen;
+
     /// <summary>Asks tmux to detach. <see cref="Detached"/> follows once tmux has let go.</summary>
     public void Detach() => _ = _control?.Detach();
 

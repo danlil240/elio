@@ -24,6 +24,14 @@ public sealed partial class NoOutsideServersTests
         "https://github.com/danlil240/elio/releases/",
     ];
 
+    // Pages that open in the user's browser when they ask how to install an AI tool. Elio itself asks them for nothing.
+    private static readonly string[] Pages =
+    [
+        "https://code.claude.com/docs/en/setup\"",
+        "https://developers.openai.com/codex/cli\"",
+        "https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli\"",
+    ];
+
     [Fact]
     public void WithNothingNamed_ThereIsNoServerForSyncSharingOrAiTools()
     {
@@ -94,7 +102,7 @@ public sealed partial class NoOutsideServersTests
             string code = File.ReadAllText(file);
             foreach (Match match in Address().Matches(code))
             {
-                if (Updates.Any(update => string.CompareOrdinal(code, match.Index, update, 0, update.Length) == 0)) continue;
+                if (Updates.Concat(Pages).Any(update => string.CompareOrdinal(code, match.Index, update, 0, update.Length) == 0)) continue;
 
                 string host = match.Groups["host"].Value.ToLowerInvariant();
                 bool example = host.Split('.') is [.., "example", "com" or "net" or "org"];

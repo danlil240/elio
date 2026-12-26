@@ -12,12 +12,13 @@ public partial class WorkspaceView
     /// <summary>Lets a file pane lead on to the same files as another user and, where SFTP is missing, to them through shell commands.</summary>
     private static void OfferOtherWays(FilesPane pane)
     {
+        // Both take a shell, which an FTP server has none of.
         FilesView view = pane.View;
-        view.Remote.OtherUserRequested += () => _ = pane.Owner.OpenFilesAsUserAsync(pane.Host, view.Remote.CurrentPath);
+        if (pane.Host.Kind == HostKind.Ssh) view.Remote.OtherUserRequested += () => _ = pane.Owner.OpenFilesAsUserAsync(pane.Host, view.Remote.CurrentPath);
         if (pane.Other is HostEntry other)
         {
             // Copying from one server to the other needs SFTP on both, so there is nothing to offer in its place here.
-            view.Local.OtherUserRequested += () => _ = pane.Owner.OpenFilesAsUserAsync(other, view.Local.CurrentPath);
+            if (other.Kind == HostKind.Ssh) view.Local.OtherUserRequested += () => _ = pane.Owner.OpenFilesAsUserAsync(other, view.Local.CurrentPath);
             return;
         }
 
@@ -82,6 +83,7 @@ public partial class WorkspaceView
         view = new FilesView(server, null, _dialogs);
         var pane = new FilesPane(host, view) { Owner = this, OtherUser = sudo?.User };
         view.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
+        ListenToSides(pane);
         OfferOtherWays(pane);
 
         _ = view.StartAsync(connect: true, connectOther: true, path);

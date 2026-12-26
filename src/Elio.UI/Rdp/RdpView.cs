@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Platform;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
@@ -22,18 +23,28 @@ public sealed class RdpView : Control
     private WriteableBitmap? _picture;
     private Cursor? _cursor;
     private Bitmap? _cursorPicture;
+    private (RdpCursorKind Kind, RdpCursor? Shape) _pointer;
+    private double _pointerScale;
+    private TopLevel? _window;
+    private DesktopSettings? _settings;
     private int _pullPosted;
+
+    private const int EndKey = 0xE04F, DeleteKey = 0xE053, BackspaceKey = 0x0E, LeftKey = 0xE04B, RightKey = 0xE04D, ControlKey = 0x1D;
+
+    // The key with the logo or Alt, while it is held and no other has been sent after it.
+    private int? _alone;
 
     // A phone: the desktop is larger than the screen can show at its own size, fingers stand in for the mouse and the
     // keyboard is on the screen.
-    private readonly bool _phone = AppServices.MobileLayout;
+    private readonly bool _phone;
     private const double SmallestDesktopSide = 720;
     private readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly RdpTouch _touch;
-    private KeyboardClient? _keyboard;
+    private readonly PhoneKeyboard? _keyboard;
     private bool _typing;
     private bool _holdControl;
     private bool _holdAlt;
+    private bool _holdOption;
 
     // Whether the last key that types something was left to come as text.
     private bool _leftToText;
@@ -45,12 +56,22 @@ public sealed class RdpView : Control
     private Point _looked;
     private double _scrolled;
 
-    public RdpView()
+    public RdpView() : this(AppServices.MobileLayout)
     {
+    }
+
+    internal RdpView(bool phone)
+    {
+        _phone = phone;
         _touch = new RdpTouch
         {
             Move = PointAt,
-            Button = (button, pressed) => _session?.MouseButton(button, pressed),
+            Button = (button, pressed) =>
+            {
+                // Typing goes on wherever this click has put the cursor.
+                _keyboard?.Break();
+                _session?.MouseButton(button, pressed);
+            },
             Scroll = ScrollWithFingers,
             Pinch = PinchWithFingers,
         };
@@ -62,13 +83,16 @@ public sealed class RdpView : Control
 
         if (_phone)
         {
-            _keyboard = new KeyboardClient(this);
+            _keyboard = new PhoneKeyboard(this, EnterText, Tap);
             AddHandler(TextInputMethodClientRequestedEvent, (_, e) =>
             {
                 // Only once asked for: a tap on the desktop is a click, not a wish to type.
                 if (_typing) e.Client = _keyboard;
             });
         }
+
+        // A shortcut of Elio's own is taken before it gets here, but the key it begins with has been sent.
+        AddHandler(KeyDownEvent, (_, e) => { if (e.Handled) NotAlone(); }, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         // The picture comes laid out from the other computer. In a window that reads from right to left it would be drawn
         // as its mirror image, letters and all.
@@ -77,25 +101,73 @@ public sealed class RdpView : Control
         Focusable = true;
         ClipToBounds = true;
         Tag = "rdp-view";
-        _resize.Tick += (_, _) =>
-        {
-            _resize.Stop();
-            if (_session is not { } session || Bounds.Width < 1 || Bounds.Height < 1) return;
-
-            (_askedWidth, _askedHeight) = (Bounds.Width, Bounds.Height);
-            (int width, int height) = DesktopSize(Bounds.Size, _phone);
-            session.Resize(width, height);
-        };
+        _resize.Tick += (_, _) => AskForDesktop();
     }
 
-    /// <summary>The size of desktop to ask for, to be shown in a view of this size.</summary>
-    public static (int Width, int Height) DesktopSize(Size view, bool phone)
+    /// <summary>Asks for the desktop that goes with the view as it is now.</summary>
+    internal void AskForDesktop()
     {
-        double factor = phone ? Math.Clamp(SmallestDesktopSide / Math.Max(1, Math.Min(view.Width, view.Height)), 1, 3) : 1;
-        return ((int)Math.Round(view.Width * factor), (int)Math.Round(view.Height * factor));
+        _resize.Stop();
+        if (_session is not { } session || Bounds.Width < 1 || Bounds.Height < 1) return;
+
+        (_askedWidth, _askedHeight) = (Bounds.Width, Bounds.Height);
+        (int width, int height, int percent) = DesktopFor(Bounds.Size, Display, _phone, session.Scales, Settings);
+        session.Resize(width, height, percent);
+        FitPointer();
     }
 
-    /// <summary>Raised when Ctrl or Alt is taken up or let go of.</summary>
+    /// <summary>
+    /// What the user has chosen for the desktop. Null leaves all of it to Elio. One that is open takes its new size at
+    /// once.
+    /// </summary>
+    public DesktopSettings? Settings
+    {
+        get => _settings;
+        set
+        {
+            _settings = value;
+            AskAgain();
+        }
+    }
+
+    // How many of the display's pixels make up one unit of the interface.
+    private double Display => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+
+    /// <summary>
+    /// The same target, with the desktop to connect with. A view that is not laid out yet has no size, and asks for
+    /// another desktop once it has.
+    /// </summary>
+    public RdpTarget Fit(RdpTarget target)
+    {
+        Size view = Bounds is { Width: >= 200, Height: >= 200 } ? Bounds.Size : new Size(1280, 800);
+        (int width, int height, _) = DesktopFor(view, Display, _phone, scales: false, Settings);
+        return target with { Width = width, Height = height, Scaled = DesktopFor(view, Display, _phone, scales: true, Settings) };
+    }
+
+    /// <summary>The desktop to ask for, to be shown in a view of this size: its own size, and how large letters and windows are on it, in percent.</summary>
+    /// <param name="display">How many of the display's pixels make up one unit of the view's size.</param>
+    /// <param name="scales">Whether the computer draws letters and windows larger itself when it is told to.</param>
+    public static (int Width, int Height, int Percent) DesktopFor(Size view, double display, bool phone, bool scales, DesktopSettings? settings)
+    {
+        int? chosen = settings?.Scale;
+        if (settings?.FixedSize is { } size) return (size.Width, size.Height, scales ? chosen ?? 100 : 100);
+
+        if (phone)
+        {
+            double larger = Math.Clamp(SmallestDesktopSide / Math.Max(1, Math.Min(view.Width, view.Height)), 1, 3);
+            return ((int)Math.Round(view.Width * larger), (int)Math.Round(view.Height * larger), 100);
+        }
+
+        // As many pixels as the display has there make the sharpest picture, and the most to send. The computer then has
+        // to draw everything larger, or it would come out tiny. One that does not do that is asked for fewer pixels, and
+        // its picture is enlarged here.
+        double percent = Math.Clamp(chosen ?? display * 100, 100, 500);
+        bool sharp = scales && settings?.Quality != DesktopQuality.Least;
+        double pixels = sharp ? display : display * 100 / percent;
+        return ((int)Math.Round(view.Width * pixels), (int)Math.Round(view.Height * pixels), sharp ? (int)Math.Round(percent) : 100);
+    }
+
+    /// <summary>Raised when Ctrl, Alt or Option is taken up or let go of.</summary>
     public event Action? StickyChanged;
 
     /// <summary>Ctrl waits for the next key, since a touch screen cannot hold one key while tapping another.</summary>
@@ -119,24 +191,49 @@ public sealed class RdpView : Control
         }
     }
 
-    /// <summary>Presses and lets go of a key, with Ctrl and Alt if they are held for it.</summary>
+    /// <summary>A Mac's Option key, held the same way. It is where the others have the key with their logo.</summary>
+    public bool HoldOption
+    {
+        get => _holdOption;
+        set
+        {
+            _holdOption = value;
+            StickyChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Presses and lets go of a key that is on the screen, with those that are held for it.</summary>
     public void PressKey(int scancode)
+    {
+        _keyboard?.Break();
+        Tap(scancode);
+    }
+
+    private void Tap(Key key, int times)
+    {
+        for (int i = 0; i < times; i++) Tap(key switch { Key.Back => BackspaceKey, Key.Left => LeftKey, _ => RightKey });
+    }
+
+    private void Tap(int scancode)
     {
         if (_session is not { } session) return;
 
         if (_holdControl) session.Key(0x1D, pressed: true);
+        if (_holdOption) session.Key(0xE05B, pressed: true);
         if (_holdAlt) session.Key(0x38, pressed: true);
         session.Key(scancode, pressed: true);
         session.Key(scancode, pressed: false);
         if (_holdAlt) session.Key(0x38, pressed: false);
+        if (_holdOption) session.Key(0xE05B, pressed: false);
         if (_holdControl) session.Key(0x1D, pressed: false);
-        HoldControl = HoldAlt = false;
+        HoldControl = HoldAlt = HoldOption = false;
     }
 
+    /// <summary>Presses Ctrl, Alt and Del, which this computer would take for itself if they were pressed on its keyboard.</summary>
     public void PressSecureAttention()
     {
         _holdControl = _holdAlt = true;
-        PressKey(0xE053);
+        PressKey(DeleteKey);
     }
 
     /// <summary>Brings the phone's keyboard up for the desktop, or puts it away if it is up.</summary>
@@ -144,7 +241,7 @@ public sealed class RdpView : Control
     {
         if (_keyboard is null || TopLevel.GetTopLevel(this) is not { } top) return;
 
-        bool up = IsFocused && top.InputPane?.State == Avalonia.Controls.Platform.InputPaneState.Open;
+        bool up = IsFocused && top.InputPane?.State == InputPaneState.Open;
         _typing = !up;
 
         // The keyboard is asked for as the focus arrives, so it has to leave first.
@@ -182,7 +279,8 @@ public sealed class RdpView : Control
         _session = null;
         session.FrameChanged -= OnFrameChanged;
         session.CursorChanged -= OnCursorChanged;
-        ShowCursor(RdpCursorKind.Default, null);
+        _pointer = default;
+        ShowPointer();
         AppServices.RaiseConnectionsChanged();
     }
 
@@ -195,7 +293,9 @@ public sealed class RdpView : Control
     private void Pull()
     {
         Interlocked.Exchange(ref _pullPosted, 0);
+        PixelSize? before = _picture?.PixelSize;
         _session?.ReadFrame(Copy);
+        if (_picture?.PixelSize != before) FitPointer();
         if (_looked == default && _picture is not null) _looked = new Point(_picture.PixelSize.Width / 2, _picture.PixelSize.Height / 2);
         InvalidateVisual();
     }
@@ -219,20 +319,26 @@ public sealed class RdpView : Control
 
     // The desktop is shown as large as fits without changing its shape, which is its own size once the server has
     // taken the size of the pane.
-    private Rect Placement()
+    internal Rect Placement()
     {
         if (_picture is null) return default;
         double width = _picture.PixelSize.Width, height = _picture.PixelSize.Height;
 
         // On a phone the picture keeps to the width, and the keyboard coming up leaves part of it to be moved to
         // rather than all of it shrunk.
+        double display = Display;
         double scale = (_phone ? Bounds.Width / width : Math.Min(Bounds.Width / width, Bounds.Height / height)) * _zoom;
-        if (Math.Abs(scale - 1) < 0.01) scale = 1;
+
+        // Nothing is as sharp as one of the display's pixels for each of the desktop's. A desktop a little smaller than
+        // the pane, as that of xrdp nearly always is, is shown like that with a margin around it.
+        if (scale * display is > 0.99 and var enlarged && enlarged < (_phone ? 1.01 : 1.1)) scale = 1 / display;
         return new Rect(
-            Math.Floor(Along(Bounds.Width, width * scale, _pan.X)),
-            Math.Floor(Along(Bounds.Height, height * scale, _pan.Y)),
+            OnAPixel(Along(Bounds.Width, width * scale, _pan.X)),
+            OnAPixel(Along(Bounds.Height, height * scale, _pan.Y)),
             width * scale,
             height * scale);
+
+        double OnAPixel(double at) => Math.Floor(at * display + 0.01) / display;
 
         // Centered when it fits, and never pulled away from an edge when it does not.
         static double Along(double room, double size, double pan) => size <= room + 0.5 ? (room - size) / 2 : Math.Clamp(pan, room - size, 0);
@@ -244,8 +350,12 @@ public sealed class RdpView : Control
         context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
         if (_picture is null) return;
         Rect shown = Placement();
-        context.DrawImage(_picture, new Rect(_picture.Size), shown);
-        if (_phone && _session is not null) DrawPointer(context, shown);
+        bool exact = Math.Abs(shown.Width * Display - _picture.PixelSize.Width) < 0.5;
+        using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = exact ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality }))
+            context.DrawImage(_picture, new Rect(_picture.Size), shown);
+
+        // A Mac's pointer is in its picture.
+        if (_phone && _session is not (null or MacScreenSession)) DrawPointer(context, shown);
     }
 
     // A phone has no pointer of its own, so the desktop's is drawn: without it there is no aiming from the touchpad.
@@ -308,6 +418,48 @@ public sealed class RdpView : Control
             return;
         }
 
+        AskAgain();
+    }
+
+    // The window can be dragged to a display with finer pixels, and the tab to a window that is on one.
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _window = TopLevel.GetTopLevel(this);
+        if (_window is not null) _window.ScalingChanged += OnDisplayChanged;
+        if (_phone && _window?.InputPane is { } keyboard) keyboard.StateChanged += OnKeyboardChanged;
+        OnDisplayChanged(this, e);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        if (_window is not null) _window.ScalingChanged -= OnDisplayChanged;
+        if (_window?.InputPane is { } keyboard) keyboard.StateChanged -= OnKeyboardChanged;
+        _window = null;
+    }
+
+    private void OnKeyboardChanged(object? sender, InputPaneStateEventArgs e) => KeyboardChanged(e.NewState);
+
+    /// <summary>
+    /// A keyboard that was put away with the phone's own key stays away until it is asked for again. The next tap on the
+    /// desktop would otherwise bring it back.
+    /// </summary>
+    internal void KeyboardChanged(InputPaneState state)
+    {
+        if (IsFocused) _typing = state == InputPaneState.Open;
+    }
+
+    // A phone's desktop goes by the width of its screen, and its keyboard may be up just now.
+    private void OnDisplayChanged(object? sender, EventArgs e)
+    {
+        if (!_phone) AskAgain();
+    }
+
+    // Not at once: a window being dragged to another size goes through many of them.
+    private void AskAgain()
+    {
+        if (_session is null) return;
         _resize.Stop();
         _resize.Start();
     }
@@ -442,6 +594,15 @@ public sealed class RdpView : Control
         e.Handled = true;
     }
 
+    // Comes after a finger was lifted too, when there is nothing left of it. Otherwise the system has taken the touch away.
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (e.Pointer.Type != PointerType.Touch) return;
+        _hold.Stop();
+        _touch.Lost(e.Pointer.Id);
+    }
+
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
@@ -458,6 +619,12 @@ public sealed class RdpView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (_keyboard?.Takes(e) == true)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (_session is null) return;
 
         // What a phone's keyboard types comes as text, which keeps the letters it really has.
@@ -465,23 +632,45 @@ public sealed class RdpView : Control
 
         if (Code(e) is not { } code) return;
 
+        // Ctrl+Alt+Del never gets here: this computer keeps it for itself. Windows' own client sends it for this.
+        if (code == EndKey && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == (KeyModifiers.Control | KeyModifiers.Alt) && _session is not (VncSession or MacScreenSession))
+        {
+            _session.Key(DeleteKey, pressed: true);
+            _session.Key(DeleteKey, pressed: false);
+            e.Handled = true;
+            return;
+        }
+
         // A VNC server knows a key by what it types, the others by its place alone.
         string? types = _session is VncSession ? KeySymbols.Of(e, code) : null;
         if (KeySymbols.ComesAsText(types, e.KeyModifiers, ref _leftToText)) return;
         _session.Key(code, types, pressed: true);
+        _alone = code is 0x38 or 0xE038 or 0xE05B or 0xE05C ? code : null;
         e.Handled = true;
+    }
+
+    // Windows opens its Start menu when the key with the logo goes down and up again and no other in between, and a program
+    // the menu it has with Alt. Somebody who changes to another window with Alt+Tab, or uses a shortcut of Elio's, does not
+    // want that. Ctrl in between keeps both from happening, and does nothing by itself.
+    private void NotAlone()
+    {
+        if (_alone is null) return;
+        _alone = null;
+        if (_session is null or MacScreenSession) return;
+        _session.Key(ControlKey, pressed: true);
+        _session.Key(ControlKey, pressed: false);
     }
 
     // A phone's keyboard names the key and not its place.
     private static int? Code(KeyEventArgs e) => RdpKeys.Scancode(e.PhysicalKey) ?? e.Key switch
     {
-        Key.Back => 0x0E,
+        Key.Back => BackspaceKey,
         Key.Enter => 0x1C,
         Key.Tab => 0x0F,
         Key.Escape => 0x01,
-        Key.Delete => 0xE053,
-        Key.Left => 0xE04B,
-        Key.Right => 0xE04D,
+        Key.Delete => DeleteKey,
+        Key.Left => LeftKey,
+        Key.Right => RightKey,
         Key.Up => 0xE048,
         Key.Down => 0xE050,
         _ => null,
@@ -490,21 +679,28 @@ public sealed class RdpView : Control
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
-        if (_session is not { } session || string.IsNullOrEmpty(e.Text)) return;
+        if (_keyboard is not null) _keyboard.Enter(e.Text ?? string.Empty);
+        else if (_session is null || string.IsNullOrEmpty(e.Text)) return;
+        else EnterText(e.Text);
         e.Handled = true;
+    }
 
-        // Ctrl or Alt held for a letter or a digit is a shortcut, which the server knows by the key.
-        if ((_holdControl || _holdAlt) && e.Text.Length == 1 && char.IsAsciiLetterOrDigit(e.Text[0]))
+    private void EnterText(string text)
+    {
+        if (_session is not { } session) return;
+
+        // Ctrl or Alt held for a letter, a digit or the space bar is a shortcut, which the server knows by the key.
+        if ((_holdControl || _holdAlt || _holdOption) && text.Length == 1 && (char.IsAsciiLetterOrDigit(text[0]) || text == " "))
         {
-            string name = char.IsAsciiDigit(e.Text[0]) ? "Digit" + e.Text : e.Text.ToUpperInvariant();
+            string name = text == " " ? nameof(PhysicalKey.Space) : char.IsAsciiDigit(text[0]) ? "Digit" + text : text.ToUpperInvariant();
             if (Enum.TryParse(name, out PhysicalKey key) && RdpKeys.Scancode(key) is { } code)
             {
-                PressKey(code);
+                Tap(code);
                 return;
             }
         }
 
-        TypeText(session, e.Text);
+        TypeText(session, text);
     }
 
     /// <summary>Types what is on this device's clipboard into the desktop, for where the two clipboards are not shared.</summary>
@@ -512,6 +708,7 @@ public sealed class RdpView : Control
     {
         if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
         string? text = await clipboard.TryGetTextAsync();
+        _keyboard?.Break();
         if (_session is { } session && !string.IsNullOrEmpty(text)) TypeText(session, text.Replace("\r\n", "\n").Replace('\r', '\n'));
     }
 
@@ -521,9 +718,9 @@ public sealed class RdpView : Control
     {
         foreach (string part in Regex.Split(text, "([\n\b\t])"))
         {
-            if (part == "\n") PressKey(0x1C);
-            else if (part == "\b") PressKey(0x0E);
-            else if (part == "\t") PressKey(0x0F);
+            if (part == "\n") Tap(0x1C);
+            else if (part == "\b") Tap(BackspaceKey);
+            else if (part == "\t") Tap(0x0F);
             else if (part.Length > 0) session.Text(part);
         }
     }
@@ -533,41 +730,41 @@ public sealed class RdpView : Control
         base.OnKeyUp(e);
         if (_session is null || Code(e) is not { } code) return;
         _session.Key(code, pressed: false);
+        if (code == _alone) _alone = null;
         e.Handled = true;
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
+        NotAlone();
         _session?.ReleaseAll();
-    }
-
-    /// <summary>Tells the on-screen keyboard that this is somewhere to type, with no text of its own to correct.</summary>
-    private sealed class KeyboardClient(RdpView owner) : TextInputMethodClient
-    {
-        public override Visual TextViewVisual => owner;
-
-        public void Show() => RaiseInputPaneActivationRequested();
-
-        public override bool SupportsPreedit => false;
-
-        public override bool SupportsSurroundingText => false;
-
-        public override string SurroundingText => string.Empty;
-
-        public override Rect CursorRectangle => new(0, Math.Max(0, owner.Bounds.Height - 1), 1, 1);
-
-        public override TextSelection Selection
-        {
-            get => default;
-            set { }
-        }
     }
 
     private void OnCursorChanged(RdpCursorKind kind, RdpCursor? picture) => Dispatcher.UIThread.Post(() =>
     {
-        if (_session is not null) ShowCursor(kind, picture);
+        if (_session is null) return;
+        _pointer = (kind, picture);
+        ShowPointer();
     });
+
+    // How much larger than it came the pointer has to be made to go with the picture. It is never made smaller than it
+    // is on the desktop, or it would be hard to find. A Mac counts the size of a pointer in units, the others in pixels.
+    private double PointerScale()
+    {
+        if (_phone || _picture is null) return 1;
+        double display = Display, scale = Math.Max(1, Placement().Width * display / _picture.PixelSize.Width);
+        return OperatingSystem.IsMacOS() ? scale / display : scale;
+    }
+
+    /// <summary>How much larger than it came the pointer is shown, and where in it its tip is.</summary>
+    internal (double Scale, PixelPoint Tip) PointerShown => (_pointerScale, _hotspot);
+
+    // Makes the pointer anew when the picture is shown larger or smaller than before.
+    private void FitPointer()
+    {
+        if (_pointer.Kind == RdpCursorKind.Custom && Math.Abs(PointerScale() - _pointerScale) > 0.05) ShowPointer();
+    }
 
     // A server can send a pointer with nothing in it, after changing size for one. A phone draws its arrow then:
     // there is no aiming with a pointer that cannot be seen.
@@ -578,18 +775,27 @@ public sealed class RdpView : Control
         return false;
     }
 
-    private unsafe void ShowCursor(RdpCursorKind kind, RdpCursor? picture)
+    private unsafe void ShowPointer()
     {
+        (RdpCursorKind kind, RdpCursor? picture) = _pointer;
         Cursor? previous = _cursor;
         Bitmap? previousPicture = _cursorPicture;
         _cursorPicture = null;
         _hotspot = picture is null ? default : new PixelPoint(picture.HotspotX, picture.HotspotY);
+        _pointerScale = PointerScale();
 
         if (kind == RdpCursorKind.Custom && picture is { Width: > 0, Height: > 0 } && picture.Rgba.Length >= picture.Width * picture.Height * 4 && (!_phone || Visible(picture.Rgba)))
         {
             fixed (byte* pixels = picture.Rgba)
             {
                 _cursorPicture = new Bitmap(PixelFormat.Rgba8888, AlphaFormat.Premul, (nint)pixels, new PixelSize(picture.Width, picture.Height), new Vector(96, 96), picture.Width * 4);
+            }
+
+            if (Math.Abs(_pointerScale - 1) > 0.05)
+            {
+                using Bitmap asItCame = _cursorPicture;
+                _cursorPicture = asItCame.CreateScaledBitmap(new PixelSize(Math.Max(1, Scaled(picture.Width)), Math.Max(1, Scaled(picture.Height))));
+                _hotspot = new PixelPoint(Scaled(_hotspot.X), Scaled(_hotspot.Y));
             }
 
             // A phone draws it on the picture instead.
@@ -604,5 +810,7 @@ public sealed class RdpView : Control
         previous?.Dispose();
         previousPicture?.Dispose();
         if (_phone) InvalidateVisual();
+
+        int Scaled(int pixels) => (int)Math.Round(pixels * _pointerScale);
     }
 }

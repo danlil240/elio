@@ -74,20 +74,17 @@ public partial class WorkspaceView
                 (path, policy) => SshTunnel.OpenAsync(path, policy, login.Port, cancel.Token),
                 cancel.Token);
 
-            // A pane not yet laid out has no size. The view asks for its real one once it has.
-            (int width, int height) = pane.View.Bounds is { Width: >= 200, Height: >= 200 } bounds ? RdpView.DesktopSize(bounds.Size, AppServices.MobileLayout) : (1280, 800);
-            var target = new RdpTarget("127.0.0.1", tunnel.LocalPort, login.User, password, width & ~1, height)
+            DesktopSettings? settings = pane.View.Settings = AsItIsNow(host).Desktop;
+            var target = new RdpTarget("127.0.0.1", tunnel.LocalPort, login.User, password, 0, 0)
             {
                 Connect = tunnel.ConnectAsync,
-                Clipboard = true,
-                Sound = true,
 
                 // The way there is the SSH connection, whose other end was already checked, and Linux needs this.
                 AllowWithoutNla = true,
             };
 
             IRdpSession session = await connector.ConnectAsync(
-                target,
+                AsChosen(pane.View.Fit(target), settings),
                 fingerprint =>
                 {
                     answered = true;
@@ -119,18 +116,42 @@ public partial class WorkspaceView
             // Given up, or the pane was closed.
             Offer(L.T("Connection closed."));
         }
+        catch (RdpNoAnswerException ex) when (tunnel is not null)
+        {
+            if (await tunnel.IsMacAsync(cancel.Token)) OfferMacScreen(pane);
+            else Offer(
+                L.T("Nothing answers Remote Desktop on {0}. On Windows, turn it on under Settings > System > Remote Desktop (Windows Home does not have it). On Linux, install a Remote Desktop server such as xrdp.", host.Name) + "\n" + ErrorText.Of(ex),
+                change: login);
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Offer(tunnel is not null && ex is RdpNoAnswerException
-                ? L.T("Nothing answers Remote Desktop on {0}. On Windows, turn it on under Settings > System > Remote Desktop (Windows Home does not have it). On Linux, install a Remote Desktop server such as xrdp.", host.Name) + "\n" + ErrorText.Of(ex)
-                : L.T("Could not open: {0}", ErrorText.Of(ex)),
-
-                // Failed before the desktop showed who it is: the port or the login may be what is wrong.
-                change: tunnel is not null && !answered ? login : null);
+            // Failed before the desktop showed who it is: the port or the login may be what is wrong.
+            Offer(L.T("Could not open: {0}", ErrorText.Of(ex)), change: tunnel is not null && !answered ? login : null);
         }
         finally
         {
             tunnel?.Dispose();
+        }
+    }
+
+    // The screen of a Mac is there to be shown, but by Elio's own helper: a Mac has no Remote Desktop that could answer.
+    private static void OfferMacScreen(RdpPane pane)
+    {
+        HostEntry host = pane.Host;
+        if (!MacScreenAvailable)
+        {
+            pane.ShowStatus(L.T("{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.", host.Name));
+            return;
+        }
+
+        pane.ShowStatus(L.T("{0} is a Mac, and Macs do not use Remote Desktop. Elio shows a Mac's screen in another way.", host.Name), L.T("Open Mac screen"), () => _ = InsteadAsync());
+
+        async Task InsteadAsync()
+        {
+            WorkspaceView owner = pane.Owner;
+            if (!await owner.EnsureSecretsAsync(host)) return;
+            await owner.OpenMacScreenAsync(host);
+            await owner.ClosePaneAsync(pane.Tab, pane);
         }
     }
 
@@ -161,25 +182,23 @@ public partial class WorkspaceView
             new(L.T("Port"), Secret: false, (before?.Port ?? DesktopLogin.UsualPort).ToString(System.Globalization.CultureInfo.InvariantCulture)),
         ];
 
-        DesktopLogin? login = null;
-        CredentialAnswer? answer = null;
-        while (login is null)
+        DesktopSettings? settings = AsItIsNow(host).Desktop;
+        while (true)
         {
-            answer = await _dialogs.AskCredentialsAsync(
-                host.Name,
-                L.T("The user name and password of that computer."),
-                fields,
-                AppServices.Vault.IsAvailable,
-                remembered: true,
-                confirm: L.T("Connect"));
-            if (answer is null) return null;
+            if (await _dialogs.AskDesktopLoginAsync(host.Name, fields, settings) is not var (answer, chosen)) return null;
 
             // A port that is none brings the form back with what was typed.
-            if (DesktopLogin.PortFrom(answer.Values[2]) is int port) login = new(answer.Values[0], answer.Values[1], port);
-            else fields = [.. fields.Select((field, i) => field with { Value = answer.Values[i] })];
-        }
+            if (DesktopLogin.PortFrom(answer.Values[2]) is not int port)
+            {
+                fields = [.. fields.Select((field, i) => field with { Value = answer.Values[i] })];
+                settings = chosen;
+                continue;
+            }
 
-        Remember(DesktopLogin.SecretId(host.Id), login.Write(), answer!.Remember);
-        return login;
+            var login = new DesktopLogin(answer.Values[0], answer.Values[1], port);
+            Remember(DesktopLogin.SecretId(host.Id), login.Write(), answer.Remember);
+            KeepDesktop(host, chosen);
+            return login;
+        }
     }
 }

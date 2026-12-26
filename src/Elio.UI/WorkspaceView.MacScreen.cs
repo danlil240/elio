@@ -18,7 +18,11 @@ namespace Elio.UI;
 public partial class WorkspaceView
 {
     /// <summary>Whether this build can show a Mac's screen: it has the helper to send and a decoder for its video.</summary>
-    internal static bool MacScreenAvailable => OperatingSystem.IsWindows() && MacScreenLauncher.Helper is not null;
+    internal static bool MacScreenAvailable => Decoders is not null && MacScreenLauncher.Helper is not null;
+
+    private static Func<int, int, IVideoDecoder>? Decoders => MacScreenSupport.Decoder ?? (OperatingSystem.IsWindows() ? WindowsDecoder : null);
+
+    private static IVideoDecoder WindowsDecoder(int width, int height) => OperatingSystem.IsWindows() ? new WindowsH264Decoder(width, height) : throw new PlatformNotSupportedException();
 
     public async Task OpenMacScreenAsync(HostEntry host)
     {
@@ -30,14 +34,12 @@ public partial class WorkspaceView
 
     private RdpPane CreateMacScreenPane(HostEntry host, bool interactive)
     {
-        var pane = new RdpPane(host) { Owner = this, MacScreen = true };
-
-        // The Mac's screen keeps its size, so it is nearly always shown a little smaller or larger than it is.
-        RenderOptions.SetBitmapInterpolationMode(pane.View, BitmapInterpolationMode.HighQuality);
+        var pane = new RdpPane(host, macScreen: true) { Owner = this };
         pane.View.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
 
-        AcceptFiles(pane, host);
+        // Nothing is dropped on a phone, and what is on its clipboard is typed with the button that is there for it.
+        if (!AppServices.MobileLayout) AcceptFiles(pane, host);
 
         // A restored tab asks for nothing by itself.
         if (interactive || !MissingSecrets(host).Any()) _ = ConnectMacScreenAsync(pane, interactive);
@@ -51,7 +53,7 @@ public partial class WorkspaceView
         void Offer(string message) => pane.ShowStatus(message, L.T("Reconnect"), () => _ = pane.Owner.ConnectMacScreenAsync(pane, interactive: true));
 
         await pane.EndSessionAsync();
-        if (!OperatingSystem.IsWindows()) return;
+        if (Decoders is not { } decoders) return;
         if (interactive && !await EnsureSecretsAsync(host))
         {
             Offer(L.T("A password is needed for {0}.", host.Name));
@@ -64,18 +66,18 @@ public partial class WorkspaceView
 
         try
         {
-            MacScreenLink link = await WithLoginChecksAsync(host, () => { }, static (_, _) => { }, (path, policy) => MacScreenLauncher.StartAsync(path, policy, cancel.Token), cancel.Token);
+            MacScreenLink link = await WithLoginChecksAsync(host, () => { }, static (_, _) => { }, (path, policy) => MacScreenLauncher.StartAsync(path, policy, MacScreenSupport.Wish(), cancel.Token), cancel.Token);
             if (cancel.IsCancellationRequested)
             {
                 link.Dispose();
                 return;
             }
 
-            var session = new MacScreenSession(link, (width, height) => OperatingSystem.IsWindows() ? new WindowsH264Decoder(width, height) : throw new PlatformNotSupportedException());
+            var session = new MacScreenSession(link, decoders) { Paused = _appInBackground };
             pane.Session = session;
             pane.View.Attach(session);
             Follow(pane, session);
-            ShareClipboard(pane, session);
+            if (!AppServices.MobileLayout) ShareClipboard(pane, session);
             session.Start();
             if (pane.Tab?.Active == pane) pane.View.Focus();
             _ = WatchRdpAsync(pane, session, Offer);
@@ -91,10 +93,17 @@ public partial class WorkspaceView
         }
     }
 
+    // A phone that shows another app, or nothing at all, has no use for the pictures.
+    private static void PauseMacScreens(bool paused) => Dispatcher.UIThread.Post(() =>
+    {
+        foreach (RdpPane pane in All.SelectMany(w => w._tabs).SelectMany(t => t.AllPanes).OfType<RdpPane>())
+            if (pane.Session is MacScreenSession session) session.Paused = paused;
+    });
+
     // Files dropped on the Mac's screen go to its desktop, over SFTP like any other transfer.
     private void AcceptFiles(RdpPane pane, HostEntry host)
     {
-        var queue = new TransferQueue(cancel => ConnectFilesAsync(host, static (_, _) => { }, cancel))
+        var queue = new TransferQueue(async cancel => await ConnectFilesAsync(host, static (_, _) => { }, cancel))
         {
             ResolveConflict = (_, path) => Dispatcher.UIThread.InvokeAsync(() => pane.Owner._dialogs.AskConflictAsync(path)),
         };

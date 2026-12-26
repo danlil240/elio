@@ -15,9 +15,24 @@ public partial class MainView
     /// </summary>
     public async Task OpenVaultThenRestoreAsync()
     {
-        await OpenVaultAsync();
+        TabsToCome = true;
+        try
+        {
+            await OpenVaultAsync();
+        }
+        finally
+        {
+            TabsToCome = false;
+        }
+
         RestoreSession();
     }
+
+    /// <summary>
+    /// Set while the vault is being opened at the start. The tabs of last time are only in their file until then, so it is not
+    /// to be written over: Elio may be closed at the question for the password.
+    /// </summary>
+    internal bool TabsToCome { get; private set; }
 
     /// <summary>
     /// Opens the vault where it is shut: by asking for its password if it has one, and otherwise the way Windows
@@ -39,36 +54,34 @@ public partial class MainView
         }
 
         string title = L.T("Unlock the vault");
-        string note = L.T("The passwords and keys saved for your servers are locked with the vault's password. Without it, servers ask for their passwords as if none were saved.");
-        while (true)
+        try
         {
-            CredentialAnswer? answer = await Dialogs.AskCredentialsAsync(
+            await Dialogs.AskCredentialsAsync(
                 title,
-                note,
+                L.T("The passwords and keys saved for your servers are locked with the vault's password. Without it, servers ask for their passwords as if none were saved."),
                 [new CredentialField(L.T("Vault password"), Secret: true)],
                 offerRemember: false,
                 remembered: false,
-                confirm: L.T("Unlock"));
-            if (answer is null) return false;
-
-            string typed = answer.Values[0];
-            try
-            {
-                // Making the key from the password is meant to take a while, and must not hold the window up meanwhile.
-                if (await Task.Run(() => vault.UnlockWithPassword(typed)))
+                confirm: L.T("Unlock"),
+                check: async typed =>
                 {
-                    AppServices.VaultWasOpened();
-                    return true;
-                }
-            }
-            catch (VaultLockedException ex)
-            {
-                await Dialogs.ShowMessageAsync(title, ErrorText.Of(ex));
-                return false;
-            }
+                    // Making the key from the password is meant to take a while, ten seconds on an old phone, and must not
+                    // hold the window up meanwhile. The question stays: a server opened before the vault is would ask for
+                    // the password that is saved for it.
+                    string password = typed[0];
+                    if (!await Task.Run(() => vault.UnlockWithPassword(password)))
+                        return L.T("That is not the vault's password.") + " " + L.T("If the password is lost, \"{0}\" in the command palette begins again without what was saved.", L.T("Start an empty vault"));
 
-            note = L.T("That is not the vault's password.") + " " + L.T("If the password is lost, \"{0}\" in the command palette begins again without what was saved.", L.T("Start an empty vault"));
+                    AppServices.VaultWasOpened();
+                    return null;
+                });
         }
+        catch (VaultLockedException ex)
+        {
+            await Dialogs.ShowMessageAsync(title, ErrorText.Of(ex));
+        }
+
+        return !vault.IsLocked;
     }
 
     /// <summary>Asks for a password and puts the vault's key behind it, or changes the password the vault has.</summary>
@@ -94,17 +107,19 @@ public partial class MainView
         fields.Add(new CredentialField(L.T("New vault password"), Secret: true));
         fields.Add(new CredentialField(L.T("The same password again"), Secret: true));
 
-        CredentialAnswer? answer = await Dialogs.AskCredentialsAsync(
+        // Windows locks the key to the account that is signed in, under a password as without one, unless it is told not to.
+        // In portable mode that would lock the vault out of every other computer it is taken to.
+        bool? elsewhere = OperatingSystem.IsWindows() ? (changing ? vault.OpensElsewhere : ElioPaths.IsPortable) : null;
+        var answer = await Dialogs.AskVaultPasswordAsync(
             title,
             L.T("The vault holds the passwords and keys saved for your servers. With a password of its own it stays shut at every start until the password is typed, and where this system has no keyring a password is what lets the vault keep anything at all. Choose at least {0} characters. Nobody can recover this password: if it is lost, what the vault holds is lost with it.", Vault.MinPasswordLength),
             fields,
-            offerRemember: false,
-            remembered: false,
-            confirm: L.T("Set the password"));
+            elsewhere);
         if (answer is null) return;
 
-        string password = answer.Values[^2];
-        if (password != answer.Values[^1] || password.Length < Vault.MinPasswordLength)
+        (IReadOnlyList<string> typed, elsewhere) = answer.Value;
+        string password = typed[^2];
+        if (password != typed[^1] || password.Length < Vault.MinPasswordLength)
         {
             await Dialogs.ShowMessageAsync(title, L.T("The two passwords must match and be at least {0} characters.", Vault.MinPasswordLength));
             return;
@@ -113,14 +128,14 @@ public partial class MainView
         try
         {
             // Making the key from the password is meant to take a while, and must not hold the window up meanwhile.
-            string? current = changing && !proven ? answer.Values[0] : null;
+            string? current = changing && !proven ? typed[0] : null;
             if (current is not null && !await Task.Run(() => vault.IsPassword(current)))
             {
                 await Dialogs.ShowMessageAsync(title, L.T("That is not the vault's password."));
                 return;
             }
 
-            await Task.Run(() => vault.SetPassword(password));
+            await Task.Run(() => vault.SetPassword(password, elsewhere));
             await Dialogs.ShowMessageAsync(title, changing
                 ? L.T("The vault's password was changed.")
                 : L.T("The vault has a password now. Elio asks for it each time it starts."));

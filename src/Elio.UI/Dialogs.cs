@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -248,12 +249,20 @@ public sealed partial class DialogHost : Panel
 
     private static TextBlock Paragraph(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = ElioColors.Text, LineHeight = 19 };
 
-    private static TextBox Input(string? value = null, bool secret = false, string? tag = null) => new()
+    private static TextBox Input(string? value = null, bool secret = false, string? tag = null)
     {
-        Text = value,
-        PasswordChar = secret ? '•' : default,
-        Tag = tag,
-    };
+        var box = new TextBox { Text = value, Tag = tag };
+        if (secret)
+        {
+            box.PasswordChar = '•';
+
+            // The dots are only what this window shows. A phone's keyboard shows the word above its keys, and learns it.
+            TextInputOptions.SetContentType(box, TextInputContentType.Password);
+            TextInputOptions.SetIsSensitive(box, true);
+        }
+
+        return box;
+    }
 
     private static TextBox MultiLine(string? value, string tag) => new()
     {
@@ -509,8 +518,9 @@ public sealed partial class DialogHost : Panel
         return Frame(title, body, cancel);
     });
 
+    /// <param name="newKind">What kind a new one is, until the user says otherwise.</param>
     /// <returns>The host as edited, or null if cancelled.</returns>
-    public Task<HostEntry?> EditHostAsync(HostEntry? existing, IReadOnlyList<(Guid? Id, string Name)> groups, IReadOnlyList<HostEntry> allHosts) => Enqueue<HostEntry?>(null, result =>
+    public Task<HostEntry?> EditHostAsync(HostEntry? existing, IReadOnlyList<(Guid? Id, string Name)> groups, IReadOnlyList<HostEntry> allHosts, HostKind newKind = HostKind.Ssh) => Enqueue<HostEntry?>(null, result =>
     {
         TextBox name = Input(existing?.Name, tag: "name");
         TextBox address = Input(existing?.Address, tag: "address");
@@ -536,19 +546,26 @@ public sealed partial class DialogHost : Panel
         Button save = MakeButton(L.T("Save"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
 
-        var kind = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", L.T("Serial port"), L.T("Local shell"), "RDP", "VNC" }, SelectedIndex = (int)(existing?.Kind ?? HostKind.Ssh), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "kind" };
+        var kind = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", L.T("Serial port"), L.T("Local shell"), "RDP", "VNC", "FTP" }, SelectedIndex = (int)(existing?.Kind ?? HostKind.Ssh), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "kind" };
 
         SerialSettings line = existing?.Serial ?? new SerialSettings();
         int[] dataBitChoices = [5, 6, 7, 8];
         ComboBox Choice(string[] items, int selected, string tag) => new() { ItemsSource = items, SelectedIndex = selected, HorizontalAlignment = HorizontalAlignment.Stretch, Tag = tag };
         TextBox baud = Input(line.BaudRate.ToString(), tag: "baud");
-        TextBox folder = Input(existing?.Kind == HostKind.Rdp ? null : existing?.Directory, tag: "folder");
+        TextBox folder = Input(existing?.Kind is HostKind.Rdp or HostKind.Ftp ? null : existing?.Directory, tag: "folder");
 
         // A box of its own, so that the starting folder of a shell is never taken for a folder to share.
         TextBox shared = Input(existing?.Kind == HostKind.Rdp ? existing.Directory : null, tag: "shared-folder");
         Control sharedField = Field(L.T("Folder the remote desktop can see (empty for none)"), shared);
+        var desktop = new DesktopFields(existing?.Desktop, open: existing?.Kind == HostKind.Rdp);
+        Control desktopPart = desktop.Folded(shown: existing is { Kind: HostKind.Rdp, Desktop: not null });
         TextBlock vncNote = Label(L.T("VNC is not encrypted. Someone on the network in between can see the desktop and read what you type. If the computer has SSH, add it as an SSH server and open its VNC desktop from the menu of that server."));
+        var ftpFields = new FtpFields(existing, port);
         TextBox variables = MultiLine(existing is null ? null : string.Join('\n', existing.Environment.Select(v => $"{v.Key}={v.Value}")), "environment");
+
+        // A path reads from left to right in every language. In a window that is turned around, its first slash would stand at
+        // its end.
+        foreach (TextBox path in new[] { key, folder, shared }) path.FlowDirection = FlowDirection.LeftToRight;
         var local = new StackPanel
         {
             Spacing = 12,
@@ -661,10 +678,14 @@ public sealed partial class DialogHost : Panel
             bool ssh = chosen == HostKind.Ssh;
             bool rdp = chosen == HostKind.Rdp;
             bool vnc = chosen == HostKind.Vnc;
-            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp or HostKind.Vnc;
+            bool ftp = chosen == HostKind.Ftp;
+            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp or HostKind.Vnc or HostKind.Ftp;
             string host = address.Text?.Trim() ?? string.Empty;
             string account = user.Text?.Trim() ?? string.Empty;
             int number = 0;
+
+            // Who logs in under this name is asked for no password, the same as with no name at all.
+            if (ftp && account.Equals(AnyoneOverFtp, StringComparison.OrdinalIgnoreCase)) account = string.Empty;
 
             // A user name or a port left empty is fine where the identity or the group supplies one.
             ResolvedHost inherited = Inherited(withIdentity: true);
@@ -675,7 +696,7 @@ public sealed partial class DialogHost : Panel
                 {
                     HostKind.Ssh => L.T("An address, a user name and a valid port are required."),
                     HostKind.Rdp => L.T("An address, a user name and a valid port are required."),
-                    HostKind.Telnet or HostKind.Vnc => L.T("An address and a valid port are required."),
+                    HostKind.Telnet or HostKind.Vnc or HostKind.Ftp => L.T("An address and a valid port are required."),
                     HostKind.Serial => L.T("A port name is required."),
                     _ => L.T("A command to run is required."),
                 }, inAdvanced: false);
@@ -684,7 +705,7 @@ public sealed partial class DialogHost : Panel
 
             // Zero is "the group's port", and is only saved where a group really has one to give. Everywhere
             // else the usual port is written out, as it always was.
-            if (network && !portGiven) number = rdp ? 3389 : vnc ? DesktopLogin.UsualVncPort : !ssh ? 23 : inherited.PortFrom is null ? ConnectionResolver.DefaultSshPort : 0;
+            if (network && !portGiven) number = rdp ? 3389 : vnc ? DesktopLogin.UsualVncPort : ftp ? ftpFields.UsualPort : !ssh ? 23 : inherited.PortFrom is null ? ConnectionResolver.DefaultSshPort : 0;
 
             ProxySettings? through = null;
             if (ssh && !proxy.TryRead(out through, out string proxyProblem))
@@ -790,7 +811,7 @@ public sealed partial class DialogHost : Panel
                 Name = string.IsNullOrWhiteSpace(name.Text) ? host : name.Text.Trim(),
                 Address = host,
                 Port = network ? number : 0,
-                User = ssh || rdp || vnc ? account : string.Empty,
+                User = ssh || rdp || vnc || ftp ? account : string.Empty,
                 KeyPath = !ssh || string.IsNullOrWhiteSpace(key.Text) ? null : key.Text.Trim(),
                 IdentityId = ssh && identity.SelectedIndex > 0 ? identities[identity.SelectedIndex - 1].Id : null,
                 GroupId = group.SelectedIndex >= 0 ? groups[group.SelectedIndex].Id : null,
@@ -806,21 +827,25 @@ public sealed partial class DialogHost : Panel
                 UseMosh = ssh && mosh.Own,
                 Proxy = through,
 
-                // A shell that was closed has nothing to come back to.
-                AutoReconnect = chosen is not (HostKind.Local or HostKind.Rdp or HostKind.Vnc) && reconnect.IsChecked == true,
+                // A shell that was closed has nothing to come back to, and a file pane connects again when it is next used.
+                AutoReconnect = chosen is not (HostKind.Local or HostKind.Rdp or HostKind.Vnc or HostKind.Ftp) && reconnect.IsChecked == true,
                 JumpHosts = jumpIds,
                 Forwards = parsedForwards,
                 LoginScript = string.IsNullOrWhiteSpace(script.Text) ? null : script.Text.Trim(),
                 RemoteCommand = !ssh || string.IsNullOrWhiteSpace(remote.Text) ? null : remote.Text.Trim(),
                 Serial = serialSettings,
-                Directory = rdp ? (sharing.Length == 0 ? null : sharing) : chosen != HostKind.Local || string.IsNullOrWhiteSpace(folder.Text) ? null : folder.Text.Trim(),
+                Directory = rdp ? (sharing.Length == 0 ? null : sharing) : ftp ? ftpFields.Folder : chosen != HostKind.Local || string.IsNullOrWhiteSpace(folder.Text) ? null : folder.Text.Trim(),
                 Environment = environment,
                 LogOutput = logOutput.IsChecked == true,
                 RecordSessions = recordSessions.IsChecked == true,
                 ShareConnection = ssh && shareConnection.IsChecked == true,
                 KeepAliveSeconds = ssh && int.TryParse(keepAlive.Text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int seconds) ? Math.Clamp(seconds, 0, 3600) : 0,
                 TerminalType = terminalType,
-                Charset = charset,
+                Charset = ftp ? ftpFields.Charset : charset,
+                Ftp = ftp ? ftpFields.Read() : null,
+
+                // A server has a desktop too, which is reached through it. What was chosen for that is not in this form.
+                Desktop = rdp ? desktop.Read() : ssh ? existing?.Desktop : null,
 
                 // Nothing the form could show, and nothing it should lose.
                 Unknown = existing?.Unknown,
@@ -842,6 +867,7 @@ public sealed partial class DialogHost : Panel
         cancel.Click += (_, _) => result.TrySetResult(null);
         foreach (TextBox box in new[] { name, address, port, user, key, tags, jumps, remote, baud }) SubmitOnEnter(box, Submit);
         oneTimeKey.OnEnter(Submit);
+        ftpFields.SubmitWith(Submit);
         FocusWhenShown(name);
 
         var addressRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,90") };
@@ -891,10 +917,11 @@ public sealed partial class DialogHost : Panel
             // An identity stands in for the key file and the password, and for the user name when it has one.
             bool rdp = (HostKind)kind.SelectedIndex == HostKind.Rdp;
             bool vnc = (HostKind)kind.SelectedIndex == HostKind.Vnc;
-            userField.IsVisible = rdp || vnc || (ssh && !(own && identities[identity.SelectedIndex - 1].User.Length > 0));
+            bool ftp = (HostKind)kind.SelectedIndex == HostKind.Ftp;
+            userField.IsVisible = rdp || vnc || ftp || (ssh && !(own && identities[identity.SelectedIndex - 1].User.Length > 0));
             keyField.IsVisible = ssh && !own;
-            user.PlaceholderText = rdp ? "DOMAIN\\user" : vnc ? L.T("Only for a Mac") : applies.User.Length == 0 ? null : FromGroup(applies.User, applies.UserFrom);
-            port.PlaceholderText = rdp ? "3389" : vnc ? "5900" : ssh ? FromGroup(applies.Port.ToString(), applies.PortFrom) : "23";
+            user.PlaceholderText = rdp ? "DOMAIN\\user" : vnc ? L.T("Only for a Mac") : ftp ? AnyoneOverFtp : applies.User.Length == 0 ? null : FromGroup(applies.User, applies.UserFrom);
+            port.PlaceholderText = rdp ? "3389" : vnc ? "5900" : ftp ? ftpFields.UsualPort.ToString(System.Globalization.CultureInfo.InvariantCulture) : ssh ? FromGroup(applies.Port.ToString(), applies.PortFrom) : "23";
             jumps.PlaceholderText = applies.JumpHosts.Count == 0 ? null : FromGroup(JumpHostNames(applies.JumpHosts, allHosts), applies.JumpHostsFrom);
             agent.ShowInherited(fromGroup.AgentFrom);
             kerberos.ShowInherited(fromGroup.KerberosFrom);
@@ -924,11 +951,12 @@ public sealed partial class DialogHost : Panel
             bool ssh = chosen == HostKind.Ssh;
             bool rdp = chosen == HostKind.Rdp;
             bool vnc = chosen == HostKind.Vnc;
-            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp or HostKind.Vnc;
+            bool ftp = chosen == HostKind.Ftp;
+            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp or HostKind.Vnc or HostKind.Ftp;
 
-            // Nothing under Advanced means anything to a desktop yet.
-            toggleAdvanced.IsVisible = !rdp && !vnc;
-            if (rdp || vnc) advanced.IsVisible = false;
+            // Nothing under Advanced means anything to a desktop, or where there are only files.
+            toggleAdvanced.IsVisible = !rdp && !vnc && !ftp;
+            if (rdp || vnc || ftp) advanced.IsVisible = false;
 
             IReadOnlyList<string> ports = chosen == HostKind.Serial ? SerialTransport.PortNames() : [];
             ((TextBlock)addressField.Children[0]).Text = chosen switch
@@ -942,8 +970,10 @@ public sealed partial class DialogHost : Panel
             identityField.IsVisible = ssh;
             oneTimeKey.View.IsVisible = ssh;
             serial.IsVisible = chosen == HostKind.Serial;
+            desktopPart.IsVisible = rdp;
             sharedField.IsVisible = rdp && OperatingSystem.IsWindows();
             vncNote.IsVisible = vnc;
+            ftpFields.View.IsVisible = ftp;
             local.IsVisible = chosen == HostKind.Local;
             agent.Box.IsVisible = forwardAgent.IsVisible = mcpCommands.IsVisible = mcpFiles.IsVisible = forwardX11.IsVisible = mosh.Box.IsVisible = jumpsField.IsVisible = forwardsField.IsVisible = remoteField.IsVisible = proxy.View.IsVisible = ssh;
             kerberos.Box.IsVisible = ssh && Kerberos.IsSupported;
@@ -954,17 +984,23 @@ public sealed partial class DialogHost : Panel
             ShowInherited();
         }
 
+        if (existing is null) kind.SelectedIndex = (int)newKind;
         kind.SelectionChanged += (_, _) =>
         {
             // The port follows the kind only while it is still another kind's usual one.
-            if (port.Text is "22" or "23" or "3389" or "5900")
-                port.Text = (HostKind)kind.SelectedIndex switch { HostKind.Ssh => "22", HostKind.Telnet => "23", HostKind.Rdp => "3389", HostKind.Vnc => "5900", _ => port.Text };
+            if (port.Text is "22" or "23" or "3389" or "5900" or "21" or "990")
+                port.Text = (HostKind)kind.SelectedIndex switch { HostKind.Ssh => "22", HostKind.Telnet => "23", HostKind.Rdp => "3389", HostKind.Vnc => "5900", HostKind.Ftp => ftpFields.UsualPort.ToString(System.Globalization.CultureInfo.InvariantCulture), _ => port.Text };
             ShowKind();
+        };
+        ftpFields.Changed += () =>
+        {
+            ftpFields.FollowPort();
+            ShowInherited();
         };
         ShowKind();
 
         return Frame(
-            existing is null ? L.T("Add server") : L.T("Edit server"),
+            existing is not null ? L.T("Edit server") : newKind == HostKind.Local ? L.T("Add a shell of your own") : L.T("Add server"),
             new ScrollViewer
             {
                 MaxHeight = 500,
@@ -986,11 +1022,13 @@ public sealed partial class DialogHost : Panel
                         local,
                         sharedField,
                         vncNote,
+                        ftpFields.View,
                         Field(L.T("Group"), group),
                         Field(L.T("Tags (separated by commas)"), tags),
                         Field(L.T("Notes (for you to read; nothing in them is sent to the server)"), notes),
                         toggleAdvanced,
                         advanced,
+                        desktopPart,
                         error,
                     },
                 },
@@ -1002,7 +1040,8 @@ public sealed partial class DialogHost : Panel
     /// <summary>Lets the user change the settings in place. Returns true if they were saved.</summary>
     /// <param name="settings">The settings to change.</param>
     /// <param name="connectAiTool">Told when the user wants to go on to connecting an AI tool, which saves as well.</param>
-    public Task<bool> EditSettingsAsync(AppSettings settings, Action? connectAiTool = null) => Enqueue(false, result =>
+    /// <param name="vaultPassword">Told when the user wants to go on to the vault's password, which saves as well.</param>
+    public Task<bool> EditSettingsAsync(AppSettings settings, Action? connectAiTool = null, Action? vaultPassword = null) => Enqueue(false, result =>
     {
         var themes = TerminalTheme.All.Select(t => t.Name).ToList();
 
@@ -1067,6 +1106,7 @@ public sealed partial class DialogHost : Panel
         systemNotifications.IsVisible = AppServices.ShowNotification is not null;
         CheckBox copy = Check(L.T("Copy on select"), settings.CopyOnSelect, "copy");
         CheckBox paste = Check(L.T("Paste with right click"), settings.RightClickPaste, "paste");
+        CheckBox programsCopy = Check(L.T("Let programs in a terminal, such as vim or tmux on a server, copy to this device's clipboard"), settings.ProgramsMayCopy, "programs-copy");
         CheckBox light = Check(L.T("Light interface (applies after a restart)"), settings.LightInterface, "light");
         CheckBox followSystem = Check(L.T("Switch theme when the system goes light or dark"), settings.FollowSystemTheme, "follow-system");
         var lightTheme = new ComboBox { ItemsSource = themes, SelectedIndex = Math.Max(0, themes.IndexOf(settings.LightTheme)), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "light-theme" };
@@ -1135,6 +1175,7 @@ public sealed partial class DialogHost : Panel
             settings.SystemNotifications = systemNotifications.IsChecked == true;
             settings.CopyOnSelect = copy.IsChecked == true;
             settings.RightClickPaste = paste.IsChecked == true;
+            settings.ProgramsMayCopy = programsCopy.IsChecked == true;
             settings.LightInterface = light.IsChecked == true;
             settings.FollowSystemTheme = followSystem.IsChecked == true;
             settings.LightTheme = themes[Math.Max(0, lightTheme.SelectedIndex)];
@@ -1177,7 +1218,15 @@ public sealed partial class DialogHost : Panel
         };
         cancel.Click += (_, _) => result.TrySetResult(false);
 
-        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, confirmClose, keepConnections, systemNotifications, copy, paste, groupTabs, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, hello, lockApp, earlierStates, openLinks, updates, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
+        // A phone keeps an app's files to itself.
+        StackPanel data = DataFolder(vault, () =>
+        {
+            vaultPassword?.Invoke();
+            Submit();
+        });
+        data.IsVisible = !AppServices.MobileLayout;
+
+        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, confirmClose, keepConnections, systemNotifications, updates, copy, paste, programsCopy, groupTabs, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, data, hello, lockApp, earlierStates, openLinks, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
     });
 
     /// <summary>

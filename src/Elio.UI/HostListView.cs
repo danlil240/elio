@@ -8,7 +8,7 @@ using Elio.Core;
 namespace Elio.UI;
 
 /// <summary>The saved servers, in nested groups. Choosing one opens it in a new tab.</summary>
-public sealed class HostListView : UserControl
+public sealed partial class HostListView : UserControl
 {
     private const double IndentPerLevel = 14;
     private const double GroupRowHeight = 28;
@@ -24,10 +24,11 @@ public sealed class HostListView : UserControl
     private const double DragStartDistance = 6;
 
     /// <summary>
-    /// Lets a row be dragged onto a terminal pane, where the server then opens beside what is there. A press that does
-    /// not move stays a click.
+    /// Lets a row be dragged onto a terminal pane, where the server then opens beside what is there, or into a group of
+    /// the list. A press that does not move stays a click.
     /// </summary>
-    internal static void EnableDrag(Control row, HostEntry host)
+    /// <param name="dragged">What goes along with this row, asked as the drag begins.</param>
+    internal static void EnableDrag(Control row, Func<HostEntry[]> dragged)
     {
         // On a phone a finger that moves is scrolling the list, and the list lies over the panes, so there is
         // nowhere to drop a row anyway. A drag started here would take the finger away from the scrolling.
@@ -51,8 +52,8 @@ public sealed class HostListView : UserControl
 
             pressed = null;
             var data = new DataTransfer();
-            data.Add(DataTransferItem.Create(HostsFormat, new[] { host }));
-            _ = DragDrop.DoDragDropAsync(start, data, DragDropEffects.Copy);
+            data.Add(DataTransferItem.Create(HostsFormat, dragged()));
+            _ = DragDrop.DoDragDropAsync(start, data, DragDropEffects.Copy | DragDropEffects.Move);
         };
     }
 
@@ -125,6 +126,9 @@ public sealed class HostListView : UserControl
     private readonly TextBox _filter;
     private readonly HashSet<Guid> _selected = [];
 
+    // The server that was clicked last, from which a click with Shift selects.
+    private Guid? _selectedFrom;
+
     // The shells of this computer, listed only while there is nothing else to open. Null where there are none.
     private readonly DockPanel? _localShells;
 
@@ -162,7 +166,7 @@ public sealed class HostListView : UserControl
 
     public IReadOnlyList<Snippet> Snippets => _library.Snippets;
 
-    /// <summary>The servers picked with Ctrl+click.</summary>
+    /// <summary>The servers picked with Ctrl+click, or with Shift+click from one to another.</summary>
     public IReadOnlyList<HostEntry> SelectedHosts => _library.Hosts.Where(h => _selected.Contains(h.Id)).ToList();
 
     public IReadOnlyList<HostEntry> Hosts => _library.Hosts;
@@ -189,15 +193,7 @@ public sealed class HostListView : UserControl
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { addGroup, add } };
 
-        if (AppServices.LocalShells.Count > 0)
-        {
-            // A click opens the usual shell, a right click offers the others.
-            Button shell = HeaderButton(ElioStyle.IconTerminal, L.T("Open local shell: {0}", AppServices.LocalShells[0].Name));
-            shell.Tag = "local-shell";
-            shell.Click += (_, _) => ConnectRequested?.Invoke(AppServices.LocalShells[0]);
-            shell.ContextMenu = new ContextMenu { ItemsSource = AppServices.LocalShells.Select(s => Item(s.Name, () => ConnectRequested?.Invoke(s))).ToList() };
-            buttons.Children.Insert(0, shell);
-        }
+        if (AppServices.LocalShells.Count > 0) buttons.Children.Insert(0, ShellButtons());
         var header = new DockPanel { Margin = new Thickness(6, 0, 0, 6) };
         DockPanel.SetDock(buttons, Dock.Right);
         header.Children.Add(buttons);
@@ -226,15 +222,29 @@ public sealed class HostListView : UserControl
             layout.Children.Add(Docked(_localShells, Dock.Bottom));
         }
 
-        layout.Children.Add(new ScrollViewer { Content = _rows });
+        layout.Children.Add(ServerRows());
 
         // The hairline is on the side the workspace is on, whichever way the language reads.
-        Content = new Border { Background = ElioColors.Sidebar, BorderBrush = ElioColors.Border, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(10, ShowsBrand ? BrandInset : TopInset, 10, 10), Child = layout };
+        var list = new Border { Background = ElioColors.Sidebar, BorderBrush = ElioColors.Border, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(10, ShowsBrand ? BrandInset : TopInset, 10, 10), Child = layout };
+        Content = AppServices.MobileLayout ? list : new Panel { Children = { list, HideButton() } };
         Rebuild();
         RebuildSnippets();
     }
 
-    /// <summary>Asks the window for something that is not this list's own to do: "settings", "sync", "keychain", "tunnels", "workspaces", "shortcuts" or "palette".</summary>
+    // Level with the tabs, and beside the first of them: where the button that brings the list back is while it is hidden.
+    private Button HideButton()
+    {
+        Button hide = HeaderButton(ElioStyle.IconSidebar, L.T("Hide the server list"));
+        hide.Tag = "hide-servers";
+        hide.Focusable = false;
+        hide.HorizontalAlignment = HorizontalAlignment.Right;
+        hide.VerticalAlignment = VerticalAlignment.Top;
+        hide.Margin = new Thickness(0, 6, 11, 0);
+        hide.Click += (_, _) => ActionRequested?.Invoke("server-list");
+        return hide;
+    }
+
+    /// <summary>Asks the window for something that is not this list's own to do: "settings", "sync", "keychain", "tunnels", "workspaces", "ai-panel", "shortcuts", "palette" or "server-list".</summary>
     public event Action<string>? ActionRequested;
 
     /// <summary>
@@ -262,7 +272,7 @@ public sealed class HostListView : UserControl
         return new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 4,
+            Spacing = 2,
             Margin = new Thickness(4, 10, 0, 0),
             Children =
             {
@@ -271,10 +281,52 @@ public sealed class HostListView : UserControl
                 Entry(ElioStyle.IconPanes, L.T("Workspaces"), "workspaces"),
                 Entry(ElioStyle.IconKey, L.T("Keychain"), "keychain"),
                 Entry(ElioStyle.IconTunnel, L.T("Port forwards"), "tunnels"),
+                Entry(ElioStyle.IconSpark, L.T("AI tools beside the terminals"), "ai-panel"),
                 Entry(ElioStyle.IconKeyboard, L.T("Keyboard shortcuts"), "shortcuts"),
                 Entry(ElioStyle.IconSearch, L.T("Command palette"), "palette"),
             },
         };
+    }
+
+    /// <summary>Opens the usual shell of this computer, and beside that, with an arrow or a right click, any other one.</summary>
+    private Control ShellButtons()
+    {
+        Button shell = HeaderButton(ElioStyle.IconTerminal, L.T("Open local shell: {0}", AppServices.LocalShells[0].Name));
+        shell.Tag = "local-shell";
+        shell.Click += (_, _) => ConnectRequested?.Invoke(AppServices.LocalShells[0]);
+
+        // Made anew each time, since the user can have added one. A menu that is opened from here does not say that it opens.
+        var menu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        menu.Opening += (_, _) => menu.ItemsSource = ShellChoices();
+        shell.ContextMenu = menu;
+
+        // Too narrow for a finger, which opens the same menu by staying on the button.
+        if (AppServices.MobileLayout) return shell;
+
+        Button others = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconChevronDown, size: 9, weight: 2), L.T("Other shells"), 26);
+        others.Width = 16;
+        others.Tag = "other-shells";
+        others.Click += (_, _) =>
+        {
+            menu.ItemsSource = ShellChoices();
+            menu.Open(shell);
+        };
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { shell, others } };
+    }
+
+    /// <summary>The shells found on this computer, those the user has saved among the servers, and the way to save one more.</summary>
+    private List<Control> ShellChoices()
+    {
+        // A menu takes a single underscore for the mark of the next letter's key, and hides it.
+        MenuItem Open(HostEntry shell) => Item(shell.Name.Replace("_", "__", StringComparison.Ordinal), () => ConnectRequested?.Invoke(shell));
+
+        List<Control> choices = [.. AppServices.LocalShells.Select(Open)];
+        List<HostEntry> own = Sorted(_library.Hosts.Where(h => h.Kind == HostKind.Local)).ToList();
+        if (own.Count > 0) choices.Add(new Separator());
+        choices.AddRange(own.Select(Open));
+        choices.Add(new Separator());
+        choices.Add(Item(L.T("Add a shell of your own"), () => _ = AddAsync(HostKind.Local)));
+        return choices;
     }
 
     /// <summary>Adds what a file of servers holds that is not here already: its groups, commands and identities too.</summary>
@@ -318,7 +370,7 @@ public sealed class HostListView : UserControl
             Highlight(row);
             ConnectOnActivate(row, () => ConnectRequested?.Invoke(entry));
             row.ContextMenu = new ContextMenu { ItemsSource = new[] { Item(L.T("Open"), () => ConnectRequested?.Invoke(entry)) } };
-            EnableDrag(row, entry);
+            EnableDrag(row, () => [entry]);
             rows.Children.Add(row);
         }
 
@@ -398,21 +450,24 @@ public sealed class HostListView : UserControl
         return choices;
     }
 
-    public async Task AddAsync()
+    /// <param name="kind">What the form begins with. It can still be made anything else there.</param>
+    public async Task AddAsync(HostKind kind = HostKind.Ssh)
     {
-        if (await _dialogs.EditHostAsync(null, GroupChoices(), _library.Hosts) is not HostEntry created) return;
+        if (await _dialogs.EditHostAsync(null, GroupChoices(), _library.Hosts, kind) is not HostEntry created) return;
         created.Changed(DateTime.UtcNow);
         _library.Hosts.Add(created);
         Commit();
     }
 
-    public async Task AddGroupAsync(HostGroup? parent)
+    /// <returns>The new group, or null if the user backed out.</returns>
+    public async Task<HostGroup?> AddGroupAsync(HostGroup? parent)
     {
         string title = parent is null ? L.T("Add group") : L.T("Add group in \"{0}\"", parent.Name);
-        if (await _dialogs.EditGroupAsync(title, null, parent?.Id, _library) is not HostGroup created) return;
+        if (await _dialogs.EditGroupAsync(title, null, parent?.Id, _library) is not HostGroup created) return null;
         created.Changed(DateTime.UtcNow);
         _library.Groups.Add(created);
         Commit();
+        return created;
     }
 
     /// <summary>
@@ -445,6 +500,7 @@ public sealed class HostListView : UserControl
         edited.Changed(DateTime.UtcNow);
         LibraryEdits.Replace(_library, edited);
         Commit();
+        if (edited.Kind == HostKind.Rdp) WorkspaceView.ShowDesktopsAsChosen(edited.Id, edited.Desktop);
     }
 
     private async Task RemoveAsync(HostEntry host)
@@ -553,6 +609,18 @@ public sealed class HostListView : UserControl
         ShowSelection();
     }
 
+    // Every server on show from the one clicked last to this one, and no other.
+    private void SelectUpTo(HostEntry host)
+    {
+        List<Guid> shown = _rows.Children.OfType<Border>().Select(row => row.Tag).OfType<Guid>().Where(id => _library.Hosts.Any(h => h.Id == id)).ToList();
+        int to = shown.IndexOf(host.Id);
+        int from = _selectedFrom is Guid last && shown.Contains(last) ? shown.IndexOf(last) : to;
+        _selectedFrom = shown[from];
+        _selected.Clear();
+        _selected.UnionWith(shown[Math.Min(from, to)..(Math.Max(from, to) + 1)]);
+        ShowSelection();
+    }
+
     public void ClearSelection()
     {
         _selected.Clear();
@@ -627,8 +695,8 @@ public sealed class HostListView : UserControl
     }
 
     /// <summary>
-    /// The shells of this computer take room that the servers need, and the button at the top of the list opens them
-    /// (a right click offers the others). So they are only listed here while there is no server to show instead.
+    /// The shells of this computer take room that the servers need, and the buttons at the top of the list open them. So
+    /// they are only listed here while there is no server to show instead.
     /// </summary>
     private void ShowLocalShells()
     {
@@ -809,8 +877,16 @@ public sealed class HostListView : UserControl
         HostKind.Local => $"{L.T("Local")} · {host.Address}",
         HostKind.Rdp => $"RDP · {host.User}@{host.Address}" + (host.Port == 3389 ? string.Empty : $":{host.Port}"),
         HostKind.Vnc => $"VNC · {(host.User.Length == 0 ? string.Empty : host.User + "@")}{host.Address}" + (host.Port == DesktopLogin.UsualVncPort ? string.Empty : $":{host.Port}"),
+        HostKind.Ftp => DescribeFtp(host),
         _ => DescribeSsh(host),
     };
+
+    private static string DescribeFtp(HostEntry host)
+    {
+        FtpEncryption encryption = host.Ftp?.Encryption ?? FtpEncryption.WhenOffered;
+        string protocol = encryption is FtpEncryption.Required or FtpEncryption.FromTheStart ? "FTPS" : "FTP";
+        return $"{protocol} · {(host.User.Length == 0 ? string.Empty : host.User + "@")}{host.Address}" + (host.Port == FtpSettings.PortFor(encryption) ? string.Empty : $":{host.Port}");
+    }
 
     // The user and port shown are the ones the server really connects with, which its group or its identity may supply.
     private static string DescribeSsh(HostEntry host)
@@ -822,10 +898,13 @@ public sealed class HostListView : UserControl
     private Control Row(HostEntry host, int depth)
     {
         string details = Describe(host);
-        bool ssh = host.Kind == HostKind.Ssh;
-        var menu = new List<MenuItem> { Item(L.T("Connect"), () => ConnectRequested?.Invoke(host)) };
-        if (ssh) menu.Add(Item(L.T("Open files"), () => FilesRequested?.Invoke(host)));
-        if (ssh) menu.Add(Item(L.T("Open files with another server…"), () => FilesWithAnotherRequested?.Invoke(host)));
+        bool ssh = host.Kind == HostKind.Ssh, ftp = host.Kind == HostKind.Ftp;
+
+        // An FTP server has nothing but files, and connecting to it opens them.
+        var menu = new List<MenuItem>();
+        if (!ftp) menu.Add(Item(L.T("Connect"), () => ConnectRequested?.Invoke(host)));
+        if (ssh || ftp) menu.Add(Item(L.T("Open files"), () => FilesRequested?.Invoke(host)));
+        if (ssh || ftp) menu.Add(Item(L.T("Open files with another server…"), () => FilesWithAnotherRequested?.Invoke(host)));
         menu.Add(Item(L.T("Open selected side by side"), () => OpenManyRequested?.Invoke(ActedOn(host))));
         if (ssh) menu.Add(Item(L.T("Run a command on selected"), () => RunManyRequested?.Invoke(ActedOn(host), null)));
         if (ssh) menu.Add(Item(L.T("Docker containers…"), () => DockerRequested?.Invoke(host)));
@@ -835,6 +914,8 @@ public sealed class HostListView : UserControl
         if (ssh) menu.Add(Item(L.T("Open VNC desktop…"), () => VncRequested?.Invoke(host)));
         if (ssh && WorkspaceView.MacScreenAvailable) menu.Add(Item(L.T("Open Mac screen"), () => ScreenRequested?.Invoke(host)));
         menu.Add(Item(L.T("Edit"), () => _ = EditAsync(host)));
+        var move = new MenuItem { Header = L.T("Move to group") };
+        menu.Add(move);
         menu.Add(Item(L.T("Duplicate"), () => Duplicate(host)));
         menu.Add(Item(L.T("Delete"), () => _ = RemoveAsync(host)));
         var row = new Border
@@ -865,15 +946,41 @@ public sealed class HostListView : UserControl
 
         Highlight(row);
         row.Background = RestingBrush(row);
+
+        // A press on one of several that are selected may begin a drag of all of them. Only when it is let go of again
+        // without one is it a click, which leaves nothing selected.
+        bool click = false;
         row.PointerPressed += (_, e) =>
         {
+            click = false;
             if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
-            if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) ToggleSelected(host);
+
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                SelectUpTo(host);
+                return;
+            }
+
+            _selectedFrom = host.Id;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || (OperatingSystem.IsMacOS() && e.KeyModifiers.HasFlag(KeyModifiers.Meta))) ToggleSelected(host);
+            else if (_selected.Contains(host.Id)) click = true;
             else if (_selected.Count > 0) ClearSelection();
         };
+        row.PointerReleased += (_, _) =>
+        {
+            if (click) ClearSelection();
+            click = false;
+        };
         ConnectOnActivate(row, () => ConnectRequested?.Invoke(host));
-        EnableDrag(row, host);
+        EnableDrag(row, () =>
+        {
+            click = false;
+            return [.. ActedOn(host)];
+        });
         row.ContextMenu = new ContextMenu { ItemsSource = menu };
+
+        // Made as the menu opens: every row has a menu, and a long list of groups in each would be made for nothing.
+        row.ContextMenu.Opening += (_, _) => move.ItemsSource = GroupsToMoveTo(ActedOn(host));
 
         // What was written down about the server is what someone hovering over it wants to be reminded of.
         if (host.Notes is { Length: > 0 } notes) ToolTip.SetTip(row, notes);

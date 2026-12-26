@@ -12,7 +12,7 @@ namespace Elio.UI.Files;
 /// <summary>A server as the file screen knows it: what to call it and how to reach it.</summary>
 /// <param name="Run">Runs a command on the server, for unpacking archives and looking inside files. Null where commands are not wanted.</param>
 /// <param name="Key">What tells this server from the others in the lists that are kept for each of them.</param>
-public sealed record FileServer(string Name, Func<CancellationToken, Task<SftpConnection>> Connect, Func<string, CancellationToken, Task<CommandResult>>? Run = null, string Key = "")
+public sealed record FileServer(string Name, Func<CancellationToken, Task<FileConnection>> Connect, Func<string, CancellationToken, Task<CommandResult>>? Run = null, string Key = "")
 {
     /// <summary>Set for a server that is worked on through its shell commands, and then nothing is asked of it over SFTP.</summary>
     public ShellAccess? Shell { get; init; }
@@ -31,12 +31,12 @@ public sealed class FilesView : UserControl
     private const double TransfersHeight = 170;
 
     /// <summary>The connection a panel lists folders on. Transfers have their own, so browsing stays quick during a large one.</summary>
-    private sealed class Browser(Func<CancellationToken, Task<SftpConnection>> connect) : IDisposable
+    private sealed class Browser(Func<CancellationToken, Task<FileConnection>> connect) : IDisposable
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
-        private SftpConnection? _connection;
+        private FileConnection? _connection;
 
-        public async Task<SftpConnection> GetAsync(CancellationToken cancellation)
+        public async Task<FileConnection> GetAsync(CancellationToken cancellation)
         {
             await _gate.WaitAsync(cancellation);
             try
@@ -83,7 +83,7 @@ public sealed class FilesView : UserControl
     private (string Left, string Right) _compared;
     private CancellationTokenSource? _comparing;
 
-    public FilesView(Func<CancellationToken, Task<SftpConnection>> connect, DialogHost dialogs) : this(new FileServer(string.Empty, connect), null, dialogs)
+    public FilesView(Func<CancellationToken, Task<FileConnection>> connect, DialogHost dialogs) : this(new FileServer(string.Empty, connect), null, dialogs)
     {
     }
 
@@ -292,17 +292,18 @@ public sealed class FilesView : UserControl
 
     /// <summary>Loads the sides, leaving a server that would have to ask for a password for when the user asks.</summary>
     /// <param name="path">The folder to show on the right, instead of the one the server starts in.</param>
-    public Task StartAsync(bool connect, bool connectOther, string? path = null)
+    /// <param name="wanted">Finds out which folder that is while the server is being connected to. The one the server starts in is shown if there is none, or if it cannot be.</param>
+    public Task StartAsync(bool connect, bool connectOther, string? path = null, Task<string?>? wanted = null)
     {
-        Task Begin(FilePanel panel, bool now, string? at)
+        Task Begin(FilePanel panel, bool now, string? at, Task<string?>? found = null)
         {
-            if (now) return at is null ? panel.StartAsync() : panel.NavigateAsync(at);
+            if (now) return at is null ? panel.StartAsync(found) : panel.NavigateAsync(at);
 
             panel.ShowNotice(L.T("Password required. Refresh to connect."));
             return Task.CompletedTask;
         }
 
-        return Task.WhenAll(Begin(Local, connectOther || !BetweenServers, null), Begin(Remote, connect, path));
+        return Task.WhenAll(Begin(Local, connectOther || !BetweenServers, null), Begin(Remote, connect, path, wanted));
     }
 
     // A panel that never listed a folder has no path, and an empty one would be taken for the top of the disk.

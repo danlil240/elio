@@ -29,6 +29,10 @@ public partial class App : Application
         // The built-in controls follow the same choice as the app's own colors.
         RequestedThemeVariant = AppServices.Settings.LightInterface ? Avalonia.Styling.ThemeVariant.Light : Avalonia.Styling.ThemeVariant.Dark;
         ElioStyle.Apply(this);
+
+        // Before anything asks for a text. The first to do so is the menu a Mac shows at the top of its screen.
+        Elio.Core.L.Use(AppServices.Settings.Language);
+        if (OperatingSystem.IsMacOS()) Avalonia.Controls.NativeMenu.SetMenu(this, MacAppMenu.Create());
     }
 
     /// <summary>
@@ -88,15 +92,14 @@ public partial class App : Application
             };
         }
 
-        // Before any view is built, since each one asks for its text as it is made.
-        Elio.Core.L.Use(AppServices.Settings.Language);
-
         switch (ApplicationLifetime)
         {
             case IClassicDesktopStyleApplicationLifetime desktop:
                 var window = new MainWindow();
+                window.StandAsBefore(AppServices.LoadLayout().Window);
                 desktop.MainWindow = window;
                 AnnounceWindow(window);
+                window.View.ShowServers(!AppServices.LoadLayout().ServersHidden);
                 if (OperatingSystem.IsMacOS()) desktop.ShutdownRequested += (_, e) => AskBeforeQuitting(desktop, e);
                 _ = window.View.OpenVaultThenRestoreAsync();
                 if (CrashLog.TakeUnseen() is string report)

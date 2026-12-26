@@ -4,6 +4,89 @@ What changed in each release of Elio. The newest release is at the top, and what
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each release is a tag such as `v0.1.8`, and its files are on the releases page: [this fork's](https://github.com/danlil240/elio/releases) from 0.4.101 on, [the original's](https://github.com/localtonet/elio/releases) before that.
 
+## [0.5.101] - 2026-12-26
+
+Everything in the original's 0.5.0, which is described below, and what it has done since then. Its changes to Localtonet devices are left out, and so is **Open Mac screen**, because this fork's releases are built without the helper that needs.
+
+### Added
+
+- On a Mac, the menu under Elio's name has **About Elio**, **Check for updates** and **Settings**. It was called "Avalonia Application" and told about Avalonia, which Elio is built with.
+
+### Changed
+
+- **Open remote desktop** on a Mac says that Macs do not use Remote Desktop and has a button that opens the Mac's screen instead. It showed an error that did not say what was wrong.
+- The settings of a Remote Desktop say when Windows takes another keyboard layout: when you sign in, and not in a session that was left open.
+
+### Fixed
+
+- Cancelling a command in the very moment it ended by itself, or resizing a terminal just as its shell ended, could make the server close the whole connection, with every terminal and file panel that shared it.
+- On Android, letters typed in a terminal or on a remote desktop came more than once with some keyboards: "az" arrived as "aazaz". Keyboards there write the whole word again with every letter, and Elio sends only what is new in it now.
+- Enter on a phone's keyboard put the keyboard away after each command.
+- On Android, the keyboard offered the passwords typed in Elio's own forms as words to choose from.
+- On Android, a keyboard that was put away on a remote desktop came back with the next tap.
+- The form that asks for the vault's password stays up until the vault is open. A slow phone needs ten seconds for that, and a server that was opened meanwhile asked for the password that was saved for it.
+- Android 8 and older were offered the phone's own shell, which Elio can only start on Android 9 and newer.
+- On a Mac, a shell of the computer itself was not told the language when Elio was opened from the Dock. Letters such as ğ, ü and ş disappeared as they were typed in bash.
+- In a Remote Desktop, a shortcut that Elio or this computer takes for itself, such as `Alt+Tab`, or `Cmd+Q` on a Mac, opened the Start menu or a program's menu there as well.
+- On a Mac and on a phone, files could not be listed or copied over FTPS with servers that want each connection for a file to go on with the session of the login. vsftpd, ProFTPD and FileZilla Server want that unless they are told otherwise.
+- Such a server forgets a session after a while, or when a copy is stopped halfway. Elio took it for one that it cannot work with, and logs in again now.
+- Names on an FTP server were wrong, or not accepted, when its greeting or its messages were written in another character set than the names.
+- Files of 1 MB and more could not be sent to FTP servers that take no other command between the old and the new name of a file.
+- Some FTP servers have a size for folders too, and Elio took those folders for files.
+- A copy to another server that was cut short could not be taken up again where it came from an FTP server that only sends whole files.
+- The menu of a file on an FTP server had two lines on top of each other.
+- On a Linux without the ALSA sound library, a Remote Desktop did not open and showed a long message about files that cannot be loaded. It says which package is missing now, and the `.deb` recommends that package.
+- On a Linux whose sound settings cannot be read, opening a Remote Desktop closed Elio. The desktop opens without sound now.
+- A Remote Desktop that the other side closed said "stream ended before the PDU was complete". It says that the other side closed the connection.
+
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- **AI tools beside the terminals** (`Ctrl+Shift+A`, or the star at the bottom of the sidebar) runs Claude Code, Codex or GitHub Copilot, whichever you have on the computer, in a column of Elio's window, with the account you are signed in with there. The tool can work on your servers from the start. Elio asks you before each step and shows exactly what it comes to, and you allow it once, or everything of that kind on that server until the tool ends.
+- **Ask the AI tool about this** in the palette and in a terminal's right-click menu puts what is selected there, or what the last command printed, where you write to that tool. It is sent when you press Enter and not before.
+- Pictures and files that are pasted or dropped into an SSH terminal are sent to the server first, into a new folder there that only you can open, and their path on the server is typed. So a program that runs there, an AI tool among them, can be shown a picture from this device's clipboard. Dropping a file used to type its path on this computer, which a server can do nothing with. In a terminal of the computer itself a pasted picture is saved as a file and its path typed.
+- What a program in a terminal copies, such as vim or tmux on a server, goes to this device's clipboard (OSC 52), as long as that terminal is on screen. No program is ever told what is on the clipboard. **Let programs in a terminal, such as vim or tmux on a server, copy to this device's clipboard** in Settings turns it off.
+- Files opened beside a terminal begin in the folder that terminal is in, and a button above the server's list has them go along when the terminal goes to another one.
+- **FTP servers**, for web space and for older computers that offer nothing else. A server of type **FTP** opens in the file browser, with this computer on one side and the server on the other, over FTP or FTPS. **Encryption** in its form says whether TLS is used where the server offers it, always, from the start (port 990) or not at all. Elio asks before a password goes to a server that encrypts nothing, or that shows a certificate nobody vouches for. The imports from WinSCP and FileZilla bring FTP sites along now.
+- **Picture, sound and keyboard** for each Remote Desktop: the quality of its picture, down to as little as a slow connection can take, the size of the desktop and of the letters and windows on it, where its sound plays, its keyboard layout, and whether it shares the clipboard. These are in the form of an RDP server, in **Open remote desktop as…** and in the right-click menu of the desktop's tab. An imported `.rdp` file brings its sound and clipboard along.
+- **Send Ctrl+Alt+Del** in the right-click menu of a remote desktop's tab. `Ctrl+Alt+End` does the same.
+- **Time beside each line on / off** and **Line numbers on / off** in the palette, and two boxes in Settings, show beside each line of a terminal when it was written and which one it is. Lines that came before it was turned on have their time too.
+- **Connect an AI tool** has the commands for Antigravity CLI, to which Google has moved most people who used Gemini CLI, and a tab it runs in is named after it. Gemini CLI stays in the list for the organizations and the paid API keys that can still use it.
+- The server list can be hidden, which gives its room to the terminals: with the button at its top, `Ctrl+Shift+J` (`Ctrl+Cmd+S` on a Mac) or **Server list on / off** in the palette. The same button at the left of the tabs brings it back. Elio starts with the list hidden if it was when you closed it.
+- Settings shows the folder with your servers, saved passwords and settings, and says how to take it along on a USB drive. **Open folder** there and **Open Elio's data folder** in the palette open it.
+- **Open the vault with this password on other computers too**, where a password for the vault is set on Windows. The vault opens wherever Elio's data folder is taken then, and not only for your account on this computer, as it always did on Linux and macOS. Elio 0.4.0 and older cannot open such a vault on Windows, so turn this off before you go back to one of them.
+- Servers can be dragged into a group in the server list, or out of theirs, and a frame shows which group they would come into. Several that are selected go together, and Shift+click selects all of them up to the one that is clicked. **Move to group** in the right-click menu does the same without dragging.
+- An arrow beside the button for a local shell lists all the shells of the computer, and with them those you have added yourself. **Add a shell of your own** in that menu and in the palette adds one, with a command, a starting folder and environment variables of its own. The others could only be found with a right click on the button, and your own only among the servers.
+
+### Changed
+
+- Elio's window opens where it was closed and as large as it was, filling the screen if it did. Where the screen it stood on is gone, it opens on one that is there.
+- **Commands run by AI tools** is a list in the column the tools run in now. Beside a tool it is folded away under it.
+- **Mark commands in this shell** also has the shell say which folder it is in (OSC 7).
+- **Clear screen and history** is in a terminal's right-click menu too.
+
+### Fixed
+
+- **Clear screen and history** left `^L` behind in the Command Prompt of Windows, which has no key for drawing its prompt again. While a program was running, the shell came upon that key when the program had ended and cleared the screen a second time, with the last lines of the program on it. A device on a serial port was sent the key as well, and is sent nothing now.
+- On a display that enlarges everything, a Remote Desktop was a small picture made larger, and blurred. It has as many pixels as its pane has now, and Windows draws its letters and windows as large as this computer does.
+- A remote desktop a little smaller than its pane, as those of `xrdp` nearly always are, was stretched to fill it and lost its sharpness. It is shown as it is now, with a narrow margin.
+- On Windows, a Remote Desktop was told the keyboard layout of the region this computer is set to, and not the one its keyboard has. On a computer set to English with a German keyboard, some keys typed another letter.
+- What a Remote Desktop sent for the clipboard or the sound while its size was changing was lost.
+- When Elio was closed while it asked for the vault's password at its start, the tabs of last time were forgotten.
+- A data folder that was used on another Windows computer had lost its saved passwords when it came back. They open again on the computer they were saved on.
+- After a transfer, a window with files in it took five seconds to close.
+- A terminal could keep some hundreds of lines fewer than **Lines of output a terminal keeps to scroll back through** says. It keeps at least that many now.
+- A local shell that went on while Elio was closed is picked up again without the bells, notifications, automatic answers and file transfers of what it had printed until then. All of them came a second time. The keyboard mode a program in it had asked for is no longer lost either.
+- In Arabic, Hebrew, Persian and Urdu the window's own buttons, such as the one that closes it, lay over Elio's name.
+- In the same languages, the full stop at the end of a sentence stood on the wrong side of a name or a number before it, and a path in a form had its first slash at its end.
+- On a Mac, a shell of the computer itself did not know the size of its terminal until the window changed its size. Programs in it took it to be 80 by 24, and their lines could wrap in the wrong place. It knows the size from the start now.
+- On the touchpad a phone shows under a remote desktop, a button stays down for as long as a finger is on it, whatever another finger does on the pad. A short touch on the pad used to let go of the button, and of the window that was being moved with it. A finger that slides on the button it holds now moves the pointer too, so one finger is enough to drag.
+- A finger that rested on that touchpad for a moment, which is a right click, had to be lifted before it could move the pointer again. It can go on now.
+- When Android ended a touch half way, for a gesture of its own, because the screen turned or because another app came up, the pointer of a remote desktop could stop for good, and the button that was held could stay down. The button is let go of now and the pointer goes on, and Android's swipe back no longer starts on the touchpad.
+- In Arabic, Hebrew and Persian the touchpad moved the pointer left when the finger went right, and had its two buttons the wrong way round.
+- Elio no longer says at its start that it closed unexpectedly when it had not. Closing a Remote Desktop pane, or giving up while one was connecting, could leave an error behind that was taken for a crash. An error that does not close Elio is now written to a file of its own in the logs folder, `error-….log`, and only a real crash is told about.
+
 ## [0.4.103] - 2026-12-26
 
 ### Added
@@ -341,7 +424,8 @@ The first release: a terminal and SSH client for Windows, macOS, Linux, iOS and 
 - Localtonet devices in the sidebar, reached without opening a port.
 - An MCP server (`elio --mcp`) for AI tools, plugins, 20 languages, keyboard shortcuts that can be changed, and a layout for phones with an app lock.
 
-[Unreleased]: https://github.com/localtonet/elio/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/localtonet/elio/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/localtonet/elio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/localtonet/elio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/localtonet/elio/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/localtonet/elio/compare/v0.2.4...v0.2.5

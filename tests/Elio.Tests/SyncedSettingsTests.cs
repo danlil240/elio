@@ -32,6 +32,7 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.EditorFontSize),
         nameof(AppSettings.ScrollbackLines),
         nameof(AppSettings.BackgroundOpacity),
+        nameof(AppSettings.AiPanelWidth),
         nameof(AppSettings.DownloadLimitKb),
         nameof(AppSettings.UploadLimitKb),
 
@@ -45,6 +46,8 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.EditorCommand),
         nameof(AppSettings.McpRunCommands),
         nameof(AppSettings.McpTransferFiles),
+        nameof(AppSettings.AiToolsUsed),
+        nameof(AppSettings.AiToolFolder),
         nameof(AppSettings.McpHttpEnabled),
         nameof(AppSettings.McpHttpPort),
         nameof(AppSettings.McpHttpAllInterfaces),
@@ -52,6 +55,7 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.McpRelayServer),
         nameof(AppSettings.KeepShellsRunning),
         nameof(AppSettings.SeedSuggestionsFromShellHistory),
+        nameof(AppSettings.ProgramsMayCopy),
 
         // Where Elio connects to, who it is signed in as, and what it shares.
         nameof(AppSettings.SyncServer),
@@ -69,6 +73,7 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.KeepConnectionsInBackground),
         nameof(AppSettings.SystemNotifications),
         nameof(AppSettings.ShowServerStatus),
+        nameof(AppSettings.FilesFollowTerminal),
 
         // How a search box was left, not a preference anyone sets.
         nameof(AppSettings.FindWithRegex),
@@ -87,6 +92,8 @@ public sealed class SyncedSettingsTests
         Ligatures = false,
         CursorShape = TerminalCursor.Underline,
         CursorBlink = true,
+        LineTimes = true,
+        LineNumbers = true,
         CopyOnSelect = true,
         RightClickPaste = true,
         GroupTabsByRepository = true,
@@ -157,6 +164,7 @@ public sealed class SyncedSettingsTests
         Assert.False(received.Ligatures);
         Assert.Equal(TerminalCursor.Underline, received.CursorShape);
         Assert.True(received.CursorBlink);
+        Assert.True(received is { LineTimes: true, LineNumbers: true });
         Assert.Equal(2, received.Highlights.Count);
         Assert.Equal(0x8050fa7bu, received.Highlights[1].Color);
         Assert.Equal(@"\bok\b  twice spaced", received.Highlights[1].Pattern);

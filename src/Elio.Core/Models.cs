@@ -26,6 +26,9 @@ public enum HostKind
 
     /// <summary>A desktop of any system, over VNC.</summary>
     Vnc,
+
+    /// <summary>The files of a server, over FTP. It has no terminal.</summary>
+    Ftp,
 }
 
 public enum SerialParity
@@ -164,11 +167,17 @@ public sealed class HostEntry : CarriesUnknown
     /// <summary>Line settings, for a serial entry.</summary>
     public SerialSettings? Serial { get; set; }
 
+    /// <summary>How its remote desktop is shown, for an RDP entry and for a server whose desktop is opened through SSH. Null leaves all of it to Elio.</summary>
+    public DesktopSettings? Desktop { get; set; }
+
     /// <summary>Where a local shell starts. Null means the home folder.</summary>
     public string? Directory { get; set; }
 
     /// <summary>Variables set for a local shell, on top of the ones Elio itself has.</summary>
     public Dictionary<string, string> Environment { get; set; } = [];
+
+    /// <summary>What there is to say about an FTP server. Null leaves all of it to Elio.</summary>
+    public FtpSettings? Ftp { get; set; }
 
     /// <summary>The proxy the connection is made through. Null leaves it to the group, and without one there the connection is direct.</summary>
     public ProxySettings? Proxy { get; set; }
@@ -185,13 +194,13 @@ public sealed class HostEntry : CarriesUnknown
 
     // What an entry did not have in 0.3.0. Whatever is added to it from now on belongs here as well: the versions after
     // that one carry along what they do not know, but that one goes on dropping it.
-    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, Dictionary<string, JsonElement>? Unknown) Later
+    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, DesktopSettings? Desktop, FtpSettings? Ftp, Dictionary<string, JsonElement>? Unknown) Later
     {
-        get => (Notes, UseKerberos, TerminalType, Charset, Unknown);
-        set => (Notes, UseKerberos, TerminalType, Charset, Unknown) = value;
+        get => (Notes, UseKerberos, TerminalType, Charset, Desktop, Ftp, Unknown);
+        set => (Notes, UseKerberos, TerminalType, Charset, Desktop, Ftp, Unknown) = value;
     }
 
-    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{Unknown?.Count}";
+    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{DesktopSettings.TextOf(Desktop)}\n{FtpSettings.TextOf(Ftp)}\n{Unknown?.Count}";
 
     /// <summary>The user has changed this entry on this device.</summary>
     public void Changed(DateTime now) => ModifiedUtc = WholeUtc = now;
@@ -523,17 +532,18 @@ public sealed class IdentitySecret
 /// <summary>Everything saved about the user's servers. Passwords never go in here.</summary>
 public sealed class HostLibrary : IVersionedFile
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     private int _read = 1;
 
     // A version of Elio from before Remote Desktop takes an entry of a kind it does not know for a local shell, and
     // would run its address as a command. A library that holds one therefore says it needs a newer Elio; one that
     // holds none stays readable by the old ones. The same goes for VNC, once more: the first versions with Remote Desktop
-    // would not run such an entry, but hand it on through sync to those that do.
+    // would not run such an entry, but hand it on through sync to those that do. And for FTP, which the first versions with
+    // VNC hand on in the same way.
     public int SchemaVersion
     {
-        get => _read > CurrentVersion ? _read : Holds(HostKind.Vnc) ? 3 : Holds(HostKind.Rdp) ? 2 : 1;
+        get => _read > CurrentVersion ? _read : Holds(HostKind.Ftp) ? 4 : Holds(HostKind.Vnc) ? 3 : Holds(HostKind.Rdp) ? 2 : 1;
         set => _read = value;
     }
 
@@ -549,6 +559,10 @@ public sealed class HostLibrary : IVersionedFile
     /// <summary>VNC servers in such a file, apart from <see cref="Desktops"/> as well, which older versions do read.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HostEntry>? VncDesktops { get; set; }
+
+    /// <summary>FTP servers in such a file, apart from both.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HostEntry>? FtpServers { get; set; }
     public List<HostGroup> Groups { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
 
@@ -620,6 +634,15 @@ public sealed class AppSettings : IVersionedFile
     /// </summary>
     public int BackgroundOpacity { get; set; } = OpaqueBackground;
 
+    /// <summary>
+    /// Whether the time each line was last written to stands beside it, at the left edge of every terminal. Off unless
+    /// turned on, since it takes room from the text. The times are noted all along, so lines that came earlier have theirs.
+    /// </summary>
+    public bool LineTimes { get; set; }
+
+    /// <summary>Whether the number of each line stands beside it, counted from when the terminal was opened or last cleared.</summary>
+    public bool LineNumbers { get; set; }
+
     public const int OpaqueBackground = 100;
 
     // With less of it, text can no longer be read over a bright window behind the terminal.
@@ -648,6 +671,13 @@ public sealed class AppSettings : IVersionedFile
     public bool KeepConnectionsInBackground { get; set; } = true;
     public bool CopyOnSelect { get; set; }
 
+    /// <summary>
+    /// Whether a program in a terminal can put text on the clipboard, as vim and tmux do on a server when something is
+    /// copied in them. On unless turned off. It is taken only from the terminal on screen, and what is on the
+    /// clipboard is never told to a program.
+    /// </summary>
+    public bool ProgramsMayCopy { get; set; } = true;
+
     /// <summary>Whether tabs working in the same git repository are kept next to each other.</summary>
     public bool GroupTabsByRepository { get; set; }
 
@@ -674,6 +704,12 @@ public sealed class AppSettings : IVersionedFile
 
     /// <summary>Whether the file lists leave out hidden files and folders: names that start with a dot, and files marked hidden on Windows.</summary>
     public bool HideHiddenFiles { get; set; }
+
+    /// <summary>
+    /// Whether the list of a server's files goes where the terminal beside it goes. Off unless turned on, because a
+    /// server whose shell does not say which folder it is in is then asked, by running a command nobody typed.
+    /// </summary>
+    public bool FilesFollowTerminal { get; set; }
 
     /// <summary>
     /// Whether commands typed before are offered again while typing. On unless turned off; it has a name of its own
@@ -737,6 +773,15 @@ public sealed class AppSettings : IVersionedFile
     /// and the boxes on each server, one of which is for tools that connect from elsewhere.
     /// </summary>
     public bool McpHttpEnabled { get; set; }
+
+    /// <summary>The AI tools that were started in the column beside the terminals, by the names Elio has for them, the last one first.</summary>
+    public List<string> AiToolsUsed { get; set; } = [];
+
+    /// <summary>The folder those tools work in. Null is the one Elio keeps for them (<see cref="ElioPaths.AiToolDirectory"/>).</summary>
+    public string? AiToolFolder { get; set; }
+
+    /// <summary>How wide the user has made that column. Null goes by how much room there is.</summary>
+    public double? AiPanelWidth { get; set; }
 
     /// <summary>The port the HTTP MCP server listens on.</summary>
     public int McpHttpPort { get; set; } = 47900;
@@ -879,15 +924,39 @@ public sealed class TabLayout : CarriesUnknown
     public bool Pinned { get; set; }
 }
 
-/// <summary>The tabs that were open, so they can come back after a restart.</summary>
+/// <summary>Where a window stood, and how large it was.</summary>
+public sealed class WindowPlace
+{
+    /// <summary>Its top left corner, in the pixels of all the screens together.</summary>
+    public int X { get; set; }
+
+    public int Y { get; set; }
+
+    /// <summary>Its size, in units that a screen with a scale of its own makes larger.</summary>
+    public double Width { get; set; }
+
+    public double Height { get; set; }
+
+    /// <summary>It filled the screen. The rest is where it goes back to from there.</summary>
+    public bool Maximized { get; set; }
+}
+
+/// <summary>The tabs that were open and where the window stood, so they can come back after a restart.</summary>
 public sealed class SessionLayout : IVersionedFile
 {
     public const int CurrentVersion = 1;
 
     public int SchemaVersion { get; set; } = CurrentVersion;
     int IVersionedFile.SupportedVersion => CurrentVersion;
+
+    /// <summary>The server list was hidden in the window that was worked in last, and the terminals had its room.</summary>
+    public bool ServersHidden { get; set; }
+
     public List<TabLayout> Tabs { get; set; } = [];
     public int ActiveTab { get; set; }
+
+    /// <summary>The window that was worked in last. Null on a phone, and in files from before this was kept.</summary>
+    public WindowPlace? Window { get; set; }
 }
 
 /// <summary>A layout the user saved under a name, to open again whenever they like.</summary>

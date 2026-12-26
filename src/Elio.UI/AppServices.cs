@@ -38,6 +38,12 @@ public static class AppServices
     public static Action? LeaveApp { get; set; }
 
     /// <summary>
+    /// Keeps the system's own gestures out of these parts of the app's view, given in pixels, and lets them have the rest. Set
+    /// by a platform head whose system has gestures that start on top of an app, as Android's swipe back does; null elsewhere.
+    /// </summary>
+    public static Action<IReadOnlyCollection<Avalonia.PixelRect>>? KeepGesturesOut { get; set; }
+
+    /// <summary>
     /// Keeps the device from falling asleep until what it returns is disposed of. Set by a platform head whose device would
     /// otherwise stop in the middle of what an AI tool asked for; null elsewhere.
     /// </summary>
@@ -245,7 +251,9 @@ public static class AppServices
         Settings.ScrollbackLines,
         Settings.CursorShape,
         Settings.CursorBlink,
-        SeeThrough.Fraction(Settings.BackgroundOpacity, MobileLayout));
+        SeeThrough.Fraction(Settings.BackgroundOpacity, MobileLayout),
+        Settings.LineTimes,
+        Settings.LineNumbers);
 
     /// <summary>Whether the operating system is set to dark. True where that cannot be told, since dark is Elio's own look.</summary>
     public static bool SystemIsDark =>
@@ -389,13 +397,16 @@ public static class AppServices
         () => SyncCoordinator.Snapshot(withSecrets: true),
         () => DateTime.UtcNow);
 
-    /// <summary>Records the tabs open in every window, so a restart can bring them back.</summary>
+    /// <summary>Records the tabs open in every window and where the one in front stands, so a restart can bring them back.</summary>
     public static void SaveLayout()
     {
-        var layout = new SessionLayout();
-        foreach (WorkspaceView workspace in WorkspaceView.All) layout.Tabs.AddRange(workspace.ExportTabs());
-        LayoutStore.Save(layout);
         SaveHistory();
+        if (OpenViews.All.Any(view => view.TabsToCome)) return;
+
+        var layout = new SessionLayout { Window = OpenViews.Windows.LastOrDefault()?.Place };
+        foreach (WorkspaceView workspace in WorkspaceView.All) layout.Tabs.AddRange(workspace.ExportTabs());
+        layout.ServersHidden = OpenViews.Windows.LastOrDefault()?.View.HostList.IsVisible == false;
+        LayoutStore.Save(layout);
     }
 }
 

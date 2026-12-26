@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 
 namespace Elio.UI;
@@ -17,6 +18,9 @@ public partial class MainWindow : Window
         ShowBackdrop();
         FollowSeeThroughSetting();
         Content = View;
+
+        // The window's own buttons change sides with the layout. They would lie over the sidebar's name otherwise.
+        Bind(FlowDirectionProperty, View.GetObservable(FlowDirectionProperty));
         View.Workspace.DetachTab = MoveToNewWindow;
         Activated += (_, _) =>
         {
@@ -26,12 +30,14 @@ public partial class MainWindow : Window
 
         // Otherwise the search box takes the focus, and its ring is the first thing anyone sees.
         Opened += (_, _) => FocusManager?.Focus(null);
+        WatchPlace();
     }
 
-    protected override void OnPropertyChanged(Avalonia.AvaloniaPropertyChangedEventArgs change)
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == ActualTransparencyLevelProperty) ShowBackdrop();
+        if (change.Property == WindowStateProperty) NotePlaceSoon();
     }
 
     // Without a backdrop from the system the window has to be its own, or the sidebar's tint would lie on nothing.
@@ -49,18 +55,20 @@ public partial class MainWindow : Window
 
     private void MoveToNewWindow(WorkspaceTab tab)
     {
-        var window = new MainWindow { Width = Width, Height = Height };
-        App.AnnounceWindow(window);
+        MainWindow window = OneLikeThis();
         window.View.Workspace.Adopt(View.Workspace.Release(tab));
         window.Show();
     }
 
     /// <summary>Opens another window of the same size, with nothing in it yet.</summary>
-    public void OpenAnother()
+    public void OpenAnother() => OneLikeThis().Show();
+
+    private MainWindow OneLikeThis()
     {
         var window = new MainWindow { Width = Width, Height = Height };
+        window.View.ShowServers(View.HostList.IsVisible);
         App.AnnounceWindow(window);
-        window.Show();
+        return window;
     }
 
     // What the window was before it filled the screen, to go back to.
