@@ -470,13 +470,23 @@ public sealed partial class DialogHost : Panel
     /// Asks over the dialog that is on screen, if one is, for a question that cannot wait until the user is done with
     /// that: whether the window may close. The dialog is there again afterwards, as it was.
     /// </param>
-    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool danger = false, string? cancelText = null, bool onTop = false) => Enqueue(false, result =>
+    /// <param name="stopAsking">
+    /// Puts "Don't ask again" under the question, and is run when the user agrees with that ticked. Cancel leaves
+    /// everything as it was, the box too.
+    /// </param>
+    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool danger = false, string? cancelText = null, bool onTop = false, Action? stopAsking = null) => Enqueue(false, result =>
     {
         Button ok = MakeButton(confirmText, primary: !danger, danger: danger);
         Button cancel = MakeButton(cancelText ?? L.T("Cancel"), primary: false);
-        ok.Click += (_, _) => result.TrySetResult(true);
+        CheckBox? never = stopAsking is null ? null : Check(L.T("Don't ask again"), false, "dont-ask-again");
+        ok.Click += (_, _) =>
+        {
+            // Before the answer, which may close Elio or bring the next question at once.
+            if (never?.IsChecked == true && !result.Task.IsCompleted) stopAsking!();
+            result.TrySetResult(true);
+        };
         cancel.Click += (_, _) => result.TrySetResult(false);
-        return Frame(title, Paragraph(message), cancel, ok);
+        return Frame(title, never is null ? Paragraph(message) : new StackPanel { Spacing = 12, Children = { Paragraph(message), never } }, cancel, ok);
     }, onTop);
 
     /// <summary>Asks which of a few ways to go on. The first is offered as the usual one.</summary>

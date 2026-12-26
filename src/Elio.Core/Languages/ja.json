@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "すべてをファイルにバックアップ",
   "Close this window?": "このウィンドウを閉じますか？",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "このウィンドウの接続と実行中のプログラム: {0}。ウィンドウを閉じると、これらは終了します。この確認のスイッチは設定にあります。",
+  "Don't ask again": "今後は確認しない",
   "Connections open in Elio: {0}": "Elio で開いている接続: {0}",
   "Font": "フォント",
   "Full screen on / off": "全画面表示のオン / オフ",

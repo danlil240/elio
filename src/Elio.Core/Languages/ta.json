@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "அனைத்தையும் ஒரு கோப்பில் காப்புப்பிரதி எடு",
   "Close this window?": "இந்தச் சாளரத்தை மூடவா?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "இந்தச் சாளரத்தில் உள்ள இணைப்புகளும் இயங்கும் நிரல்களும்: {0}. இதை மூடினால் அவை முடிந்துவிடும். இந்தக் கேள்விக்கான சுவிட்சு அமைப்புகளில் உள்ளது.",
+  "Don't ask again": "மீண்டும் கேட்க வேண்டாம்",
   "Connections open in Elio: {0}": "Elio வில் திறந்துள்ள இணைப்புகள்: {0}",
   "Font": "எழுத்துரு",
   "Full screen on / off": "முழுத்திரையை இயக்கு / அணை",

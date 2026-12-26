@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "모든 항목을 파일로 백업",
   "Close this window?": "이 창을 닫을까요?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "이 창의 연결 및 실행 중인 프로그램: {0}개. 창을 닫으면 모두 종료됩니다. 설정에 이 질문을 켜고 끄는 스위치가 있습니다.",
+  "Don't ask again": "다시 묻지 않기",
   "Connections open in Elio: {0}": "Elio에서 열려 있는 연결: {0}개",
   "Font": "글꼴",
   "Full screen on / off": "전체 화면 켜기 / 끄기",

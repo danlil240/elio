@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Зберегти резервну копію всіх даних у файл",
   "Close this window?": "Закрити це вікно?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Підключень і запущених програм у цьому вікні: {0}. Закриття вікна завершує їх. У налаштуваннях є перемикач для цього запитання.",
+  "Don't ask again": "Більше не питати",
   "Connections open in Elio: {0}": "Відкритих підключень в Elio: {0}",
   "Font": "Шрифт",
   "Full screen on / off": "Увімкнути / вимкнути повноекранний режим",

@@ -1621,12 +1621,20 @@ public sealed partial class WorkspaceView : UserControl
             L.T("Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.", busy),
             L.T("Close"),
             danger: true,
-            onTop: true))
+            onTop: true,
+            stopAsking: StopAskingBeforeClosing))
         {
             return false;
         }
 
         return await CanCloseAsync(panes, withWindow: true);
+    }
+
+    // The same switch as in Settings, where it can be turned on again. Transfers and unsaved changes are still asked about.
+    private static void StopAskingBeforeClosing()
+    {
+        AppServices.Settings.ConfirmClose = false;
+        AppServices.SaveSettings();
     }
 
     // How many panes would lose something by being closed. A shell of this computer that sits at its prompt is

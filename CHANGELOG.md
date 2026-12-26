@@ -4,6 +4,12 @@ What changed in each release of Elio. The newest release is at the top, and what
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each release is a tag such as `v0.1.8`, and its files are on the releases page: [this fork's](https://github.com/danlil240/elio/releases) from 0.4.101 on, [the original's](https://github.com/localtonet/elio/releases) before that.
 
+## [0.4.103] - 2026-12-26
+
+### Added
+
+- **Don't ask again** under the question whether a window with open connections may close, and under the one about running port forwards. It turns off the switch in Settings, which turns the questions on again.
+
 ## [0.4.102] - 2026-12-25
 
 ### Fixed

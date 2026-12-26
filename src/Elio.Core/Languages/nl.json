@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Een back-up van alles maken in een bestand",
   "Close this window?": "Dit venster sluiten?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Verbindingen en draaiende programma's in dit venster: {0}. Als u het venster sluit, worden ze beëindigd. In Instellingen staat een schakelaar voor deze vraag.",
+  "Don't ask again": "Niet meer vragen",
   "Connections open in Elio: {0}": "Open verbindingen in Elio: {0}",
   "Font": "Lettertype",
   "Full screen on / off": "Volledig scherm aan / uit",

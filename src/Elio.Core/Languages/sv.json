@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Säkerhetskopiera allt till en fil",
   "Close this window?": "Stänga det här fönstret?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Anslutningar och program som körs i det här fönstret: {0}. De avslutas när fönstret stängs. I Inställningar finns ett reglage för den här frågan.",
+  "Don't ask again": "Fråga inte igen",
   "Connections open in Elio: {0}": "Öppna anslutningar i Elio: {0}",
   "Font": "Typsnitt",
   "Full screen on / off": "Slå på / av helskärmsläge",

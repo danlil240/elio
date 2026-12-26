@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "हर चीज़ का बैकअप किसी फ़ाइल में लें",
   "Close this window?": "यह विंडो बंद करें?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "इस विंडो में कनेक्शन और चल रहे प्रोग्राम: {0}। इसे बंद करने पर वे समाप्त हो जाएँगे। सेटिंग्स में इस सवाल के लिए एक स्विच है।",
+  "Don't ask again": "दोबारा न पूछें",
   "Connections open in Elio: {0}": "Elio में खुले कनेक्शन: {0}",
   "Font": "फ़ॉन्ट",
   "Full screen on / off": "फ़ुल स्क्रीन चालू / बंद करें",

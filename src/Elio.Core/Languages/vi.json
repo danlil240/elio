@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Sao lưu mọi thứ vào tệp",
   "Close this window?": "Đóng cửa sổ này?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Kết nối và chương trình đang chạy trong cửa sổ này: {0}. Đóng cửa sổ sẽ kết thúc chúng. Trong Cài đặt có một công tắc cho câu hỏi này.",
+  "Don't ask again": "Không hỏi lại",
   "Connections open in Elio: {0}": "Kết nối đang mở trong Elio: {0}",
   "Font": "Phông chữ",
   "Full screen on / off": "Bật / tắt toàn màn hình",

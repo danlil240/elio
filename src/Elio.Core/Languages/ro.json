@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Faceți un backup complet într-un fișier",
   "Close this window?": "Închideți această fereastră?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Conexiuni și programe în execuție în această fereastră: {0}. Închiderea ferestrei le încheie. În Setări există un comutator pentru această întrebare.",
+  "Don't ask again": "Nu mai întreba",
   "Connections open in Elio: {0}": "Conexiuni deschise în Elio: {0}",
   "Font": "Font",
   "Full screen on / off": "Activați / dezactivați ecranul complet",

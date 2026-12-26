@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Cadangkan semuanya ke file",
   "Close this window?": "Tutup jendela ini?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Koneksi dan program yang berjalan di jendela ini: {0}. Menutup jendela ini akan mengakhiri semuanya. Ada sakelar untuk pertanyaan ini di Pengaturan.",
+  "Don't ask again": "Jangan tanya lagi",
   "Connections open in Elio: {0}": "Koneksi terbuka di Elio: {0}",
   "Font": "Font",
   "Full screen on / off": "Aktifkan / nonaktifkan layar penuh",

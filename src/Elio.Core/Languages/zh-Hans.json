@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "将所有内容备份到文件",
   "Close this window?": "关闭此窗口吗？",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "此窗口中的连接和正在运行的程序数：{0}。关闭窗口将结束它们。设置中有控制此询问的开关。",
+  "Don't ask again": "不再询问",
   "Connections open in Elio: {0}": "Elio 中已打开的连接数：{0}",
   "Font": "字体",
   "Full screen on / off": "开启 / 关闭全屏",

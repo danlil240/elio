@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Zálohovat vše do souboru",
   "Close this window?": "Zavřít toto okno?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Připojení a běžící programy v tomto okně: {0}. Zavřením okna se ukončí. V Nastavení je pro tuto otázku přepínač.",
+  "Don't ask again": "Příště se neptat",
   "Connections open in Elio: {0}": "Otevřená připojení v Elio: {0}",
   "Font": "Písmo",
   "Full screen on / off": "Zapnout / vypnout režim celé obrazovky",

@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "پشتیبان‌گیری از همه‌چیز در یک فایل",
   "Close this window?": "این پنجره بسته شود؟",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "اتصال‌ها و برنامه‌های در حال اجرا در این پنجره: {0}. با بستن پنجره پایان می‌یابند. در تنظیمات گزینه‌ای برای این پرسش هست.",
+  "Don't ask again": "دوباره پرسیده نشود",
   "Connections open in Elio: {0}": "اتصال‌های باز در Elio: {0}",
   "Font": "قلم",
   "Full screen on / off": "روشن / خاموش کردن حالت تمام‌صفحه",

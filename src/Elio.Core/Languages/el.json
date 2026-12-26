@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Δημιουργία αντιγράφου ασφαλείας όλων των δεδομένων σε αρχείο",
   "Close this window?": "Να κλείσει αυτό το παράθυρο;",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Συνδέσεις και προγράμματα που εκτελούνται σε αυτό το παράθυρο: {0}. Το κλείσιμό του τα τερματίζει. Στις Ρυθμίσεις υπάρχει διακόπτης για αυτήν την ερώτηση.",
+  "Don't ask again": "Να μην ερωτηθώ ξανά",
   "Connections open in Elio: {0}": "Ανοιχτές συνδέσεις στο Elio: {0}",
   "Font": "Γραμματοσειρά",
   "Full screen on / off": "Ενεργοποίηση / απενεργοποίηση πλήρους οθόνης",

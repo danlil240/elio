@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Her şeyi bir dosyaya yedekle",
   "Close this window?": "Bu pencere kapatılsın mı?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Bu penceredeki bağlantılar ve çalışan programlar: {0}. Pencereyi kapatmak bunları sonlandırır. Bu soru Ayarlar'dan kapatılabilir.",
+  "Don't ask again": "Bir daha sorma",
   "Connections open in Elio: {0}": "Elio'daki açık bağlantılar: {0}",
   "Font": "Yazı tipi",
   "Full screen on / off": "Tam ekranı aç / kapat",

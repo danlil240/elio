@@ -68,6 +68,7 @@ public partial class WorkspaceView
             L.T("Port forwards that are running: {0}. Closing Elio stops them. Settings has a switch for this question.", tunnels.Running),
             L.T("Close"),
             danger: true,
-            onTop: true);
+            onTop: true,
+            stopAsking: StopAskingBeforeClosing);
     }
 }

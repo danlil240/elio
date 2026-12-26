@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Hifadhi nakala rudufu ya kila kitu kwenye faili",
   "Close this window?": "Funga dirisha hili?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Miunganisho na programu zinazoendeshwa kwenye dirisha hili: {0}. Kulifunga kunavikatisha. Mipangilio ina swichi ya swali hili.",
+  "Don't ask again": "Usiulize tena",
   "Connections open in Elio: {0}": "Miunganisho iliyo wazi kwenye Elio: {0}",
   "Font": "Fonti",
   "Full screen on / off": "Washa / zima skrini nzima",

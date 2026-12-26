@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "גיבוי הכול לקובץ",
   "Close this window?": "לסגור את החלון הזה?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "חיבורים ותוכניות פועלות בחלון זה: {0}. סגירת החלון מסיימת אותם. בהגדרות יש מתג לשאלה הזו.",
+  "Don't ask again": "לא לשאול שוב",
   "Connections open in Elio: {0}": "חיבורים פתוחים ב-Elio: {0}",
   "Font": "גופן",
   "Full screen on / off": "הפעלה / כיבוי של מסך מלא",

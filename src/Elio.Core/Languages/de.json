@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "Alles in eine Datei sichern",
   "Close this window?": "Dieses Fenster schließen?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "Verbindungen und laufende Programme in diesem Fenster: {0}. Beim Schließen des Fensters werden sie beendet. In den Einstellungen gibt es einen Schalter für diese Frage.",
+  "Don't ask again": "Nicht mehr fragen",
   "Connections open in Elio: {0}": "Offene Verbindungen in Elio: {0}",
   "Font": "Schriftart",
   "Full screen on / off": "Vollbild ein- / ausschalten",

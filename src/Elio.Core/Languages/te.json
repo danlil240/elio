@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "అన్నింటినీ ఒక ఫైల్‌కు బ్యాకప్ చేయి",
   "Close this window?": "ఈ విండోను మూసివేయాలా?",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "ఈ విండోలోని కనెక్షన్‌లు, నడుస్తున్న ప్రోగ్రామ్‌లు: {0}. దీన్ని మూసివేస్తే అవి ముగుస్తాయి. ఈ ప్రశ్న కోసం సెట్టింగ్‌లలో ఒక స్విచ్ ఉంది.",
+  "Don't ask again": "మళ్లీ అడగవద్దు",
   "Connections open in Elio: {0}": "Elioలో తెరిచి ఉన్న కనెక్షన్‌లు: {0}",
   "Font": "ఫాంట్",
   "Full screen on / off": "పూర్తి స్క్రీన్‌ను ఆన్ / ఆఫ్ చేయి",

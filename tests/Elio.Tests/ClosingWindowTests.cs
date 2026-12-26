@@ -73,6 +73,45 @@ public sealed class ClosingWindowTests(WindowFixture app)
         Assert.False(window.Window.IsVisible);
     });
 
+    [EngineFact]
+    public void DontAskAgain_CountsOnlyWhenTheUserAgrees_AndTurnsTheSwitchInSettingsOff() => app.Run(window =>
+    {
+        bool before = AppServices.Settings.ConfirmClose;
+        try
+        {
+            using var server = new GreetingServer();
+            Connect(window, server);
+            bool closed = false;
+            window.Window.Closed += (_, _) => closed = true;
+
+            // Ticked and then cancelled, the window stays, and the question comes again with the box empty.
+            window.Window.Close();
+            UntilItAsks(window);
+            window.Click(window.Find<CheckBox>("dont-ask-again", window.Dialogs.CurrentDialog));
+            Answer(window, yes: false);
+            Assert.True(AppServices.Settings.ConfirmClose);
+
+            window.Window.Close();
+            UntilItAsks(window);
+            CheckBox box = window.Find<CheckBox>("dont-ask-again", window.Dialogs.CurrentDialog);
+            Assert.False(box.IsChecked);
+            window.Click(box);
+            Assert.True(box.IsChecked);
+            Assert.True(AppServices.Settings.ConfirmClose);
+            Answer(window, yes: true);
+            window.Until(() => closed, "the window to close");
+            Assert.False(AppServices.Settings.ConfirmClose);
+
+            // Nothing is asked from now on, though the connection is still there to lose.
+            Assert.False(window.View.Workspace.AsksBeforeClosing);
+        }
+        finally
+        {
+            AppServices.Settings.ConfirmClose = before;
+            AppServices.SaveSettings();
+        }
+    });
+
     [Theory]
     [InlineData(Way.TitleBar)]
     [InlineData(Way.System)]

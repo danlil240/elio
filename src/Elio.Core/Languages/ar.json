@@ -1129,6 +1129,7 @@
   "Back up everything to a file": "نسخ احتياطي لكل شيء إلى ملف",
   "Close this window?": "هل تريد إغلاق هذه النافذة؟",
   "Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.": "الاتصالات والبرامج قيد التشغيل في هذه النافذة: {0}. إغلاق النافذة ينهيها. يوجد في الإعدادات مفتاح تشغيل خاص بهذا السؤال.",
+  "Don't ask again": "عدم السؤال مرة أخرى",
   "Connections open in Elio: {0}": "الاتصالات المفتوحة في Elio: {0}",
   "Font": "الخط",
   "Full screen on / off": "تشغيل / إيقاف ملء الشاشة",
