@@ -3118,6 +3118,15 @@ public sealed partial class WorkspaceView : UserControl
             else Select(tab);
         };
 
+        // The middle button closes a tab once it is let go, so moving off the tab first changes one's mind. A pinned tab
+        // stays, as it has no close button either.
+        header.PointerReleased += async (_, e) =>
+        {
+            if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Middle || tab.Pinned || !new Rect(header.Bounds.Size).Contains(e.GetPosition(header))) return;
+            e.Handled = true;
+            await CloseTabAsync(tab);
+        };
+
         var moveToWindow = new MenuItem { Header = L.T("Move to new window"),IsEnabled = DetachTab is not null };
         moveToWindow.Click += (_, _) => DetachTab?.Invoke(tab);
         var closeItem = new MenuItem { Header = L.T("Close tab") };

@@ -4,6 +4,12 @@ What changed in each release of Elio. The newest release is at the top, and what
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each release is a tag such as `v0.1.8`, and its files are on the releases page: [this fork's](https://github.com/danlil240/elio/releases) from 0.4.101 on, [the original's](https://github.com/localtonet/elio/releases) before that.
 
+## [Unreleased]
+
+### Added
+
+- A click with the middle mouse button closes a tab. A pinned tab stays, as it has no close button either.
+
 ## [0.5.101] - 2026-12-26
 
 Everything in the original's 0.5.0, which is described below, and what it has done since then. Its changes to Localtonet devices are left out, and so is **Open Mac screen**, because this fork's releases are built without the helper that needs.
