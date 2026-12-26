@@ -6,7 +6,7 @@ namespace Elio.Tests;
 /// <summary>What the keys of this computer are called in VNC, which knows them by what they type.</summary>
 public sealed class VncKeysTests
 {
-    private const int A = 0x1E, Q = 0x10, Two = 0x03, LeftControl = 0x1D, LeftShift = 0x2A, LeftAlt = 0x38, RightAlt = 0xE038, LeftMeta = 0xE05B, RightMeta = 0xE05C;
+    private const int A = 0x1E, Q = 0x10, V = 0x2F, Two = 0x03, LeftControl = 0x1D, RightControl = 0xE01D, Insert = 0xE052, LeftShift = 0x2A, RightShift = 0x36, LeftAlt = 0x38, RightAlt = 0xE038, LeftMeta = 0xE05B, RightMeta = 0xE05C;
     private const uint Control = 0xFFE3, Shift = 0xFFE1, Alt = 0xFFE9, AltRight = 0xFFEA, Super = 0xFFEB, ModeSwitch = 0xFF7E, ThirdLevel = 0xFE03;
 
     private static string Said(IEnumerable<VncKey> keys) => string.Join(' ', keys.Select(k => (k.Pressed ? "+" : "-") + k.Keysym.ToString("X")));
@@ -155,6 +155,40 @@ public sealed class VncKeysTests
             var keys = new VncKeys(keyboard);
             return (keys.Press(LeftAlt, null, 0)[0].Keysym, keys.Press(RightAlt, null, 0)[0].Keysym, keys.Press(LeftMeta, null, 0)[0].Keysym);
         }
+    }
+
+    // The keys held by their places, the key pressed by its place and what it types, and whether that pastes.
+    [Theory]
+    [InlineData(new[] { LeftControl }, V, "v", true)]
+    [InlineData(new[] { RightControl }, V, "v", true)]
+    [InlineData(new[] { LeftControl }, V, null, true)]
+    [InlineData(new[] { LeftControl }, V, "м", true)] // a Russian keyboard
+    [InlineData(new[] { LeftControl }, V, "k", false)] // Dvorak, where V is in another place
+    [InlineData(new[] { LeftControl }, 0x34, "v", true)]
+    [InlineData(new[] { LeftControl, LeftShift }, V, "V", true)] // a terminal
+    [InlineData(new[] { LeftShift }, Insert, null, true)]
+    [InlineData(new[] { RightShift }, Insert, null, true)]
+    [InlineData(new int[0], V, "v", false)]
+    [InlineData(new[] { LeftShift }, V, "V", false)]
+    [InlineData(new[] { LeftControl }, 0x2E, "c", false)]
+    [InlineData(new[] { LeftControl, LeftAlt }, V, "v", false)]
+    [InlineData(new[] { LeftControl, RightAlt }, V, "v", false)]
+    [InlineData(new[] { LeftControl, LeftMeta }, V, "v", false)]
+    [InlineData(new int[0], Insert, null, false)]
+    [InlineData(new[] { LeftControl }, Insert, null, false)] // copies
+    [InlineData(new[] { LeftControl, LeftShift }, Insert, null, false)]
+    public void TheKeysThatPasteAreKnown(int[] held, int pressed, string? symbol, bool pastes)
+    {
+        var keys = new VncKeys(VncKeyboard.Other);
+        foreach (int key in held) keys.Press(key, null, 0);
+        Assert.Equal(pastes, keys.Pastes(pressed, symbol));
+        Assert.Equal(held.Order(), keys.Modifiers().Order());
+
+        // Not once they are let go of, and what else is held does not matter.
+        foreach (int key in held) keys.Release(key);
+        keys.Press(A, "a", 0);
+        Assert.False(keys.Pastes(pressed, symbol));
+        Assert.Empty(keys.Modifiers());
     }
 
     [Fact]

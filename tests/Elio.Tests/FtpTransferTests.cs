@@ -117,11 +117,17 @@ public class FtpTransferTests : TempDataDirectoryTest
     [InlineData(TransferKind.Download, false)]
     public async Task ATransferThatBreaks_IsTakenUpByItself(TransferKind kind, bool everythingIsLost)
     {
-        using var server = new FtpServer { Accident = (1_200_000, everythingIsLost ? FtpAccident.LosesEverything : FtpAccident.LosesTheFile), Certificate = FtpServer.OwnCertificate };
+        // With only a little of the file here, Elio begins again at the beginning.
+        TransferJob? job = null;
+        using var server = new FtpServer
+        {
+            Accident = (1_200_000, everythingIsLost ? FtpAccident.LosesEverything : FtpAccident.LosesTheFile),
+            AccidentWaitsFor = () => job?.DoneBytes > 1_000_000,
+            Certificate = FtpServer.OwnCertificate,
+        };
         byte[] content = Bytes(4_000_000);
         await using TransferQueue queue = Queue(Share(server));
         string here = Path.Combine(DataDirectory, "a.bin");
-        TransferJob job;
         if (kind == TransferKind.Upload)
         {
             File.WriteAllBytes(here, content);
@@ -255,8 +261,12 @@ public class FtpTransferTests : TempDataDirectoryTest
     [Fact]
     public async Task ACopyBetweenServersThatBreaks_IsTakenUpWhereItEnded()
     {
-        using var first = new FtpServer { Accident = (2_000_000, FtpAccident.LosesEverything) };
         using var second = new FtpServer();
+        using var first = new FtpServer
+        {
+            Accident = (2_000_000, FtpAccident.LosesEverything),
+            AccidentWaitsFor = () => second["/a.bin.eliopart"] is { Content.Length: > 1_000_000 },
+        };
         byte[] content = Bytes(6_000_000);
         first.Put("/a.bin", new FtpNode { Content = content });
         FtpSharing one = Share(first), two = Share(second);

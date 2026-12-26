@@ -167,9 +167,13 @@ public sealed partial class HostListView : UserControl
     public IReadOnlyList<Snippet> Snippets => _library.Snippets;
 
     /// <summary>The servers picked with Ctrl+click, or with Shift+click from one to another.</summary>
-    public IReadOnlyList<HostEntry> SelectedHosts => _library.Hosts.Where(h => _selected.Contains(h.Id)).ToList();
+    public IReadOnlyList<HostEntry> SelectedHosts => Listed.Where(h => _selected.Contains(h.Id)).ToList();
 
+    /// <summary>All that is saved, with the shells that are only in the menu of the button for them.</summary>
     public IReadOnlyList<HostEntry> Hosts => _library.Hosts;
+
+    // What has a row here.
+    private IEnumerable<HostEntry> Listed => _library.Hosts.Where(h => h is not { Kind: HostKind.Local, OnlyInMenu: true });
 
     public IReadOnlyList<HostGroup> Groups => _library.Groups;
 
@@ -314,11 +318,15 @@ public sealed partial class HostListView : UserControl
         return new StackPanel { Orientation = Orientation.Horizontal, Children = { shell, others } };
     }
 
-    /// <summary>The shells found on this computer, those the user has saved among the servers, and the way to save one more.</summary>
+    /// <summary>
+    /// The shells found on this computer, the user's own, and the ways to add, change and delete one of those, which are
+    /// nowhere else unless the user wants them in the list as well.
+    /// </summary>
     private List<Control> ShellChoices()
     {
         // A menu takes a single underscore for the mark of the next letter's key, and hides it.
-        MenuItem Open(HostEntry shell) => Item(shell.Name.Replace("_", "__", StringComparison.Ordinal), () => ConnectRequested?.Invoke(shell));
+        MenuItem Named(HostEntry shell, Action action) => Item(shell.Name.Replace("_", "__", StringComparison.Ordinal), action);
+        MenuItem Open(HostEntry shell) => Named(shell, () => ConnectRequested?.Invoke(shell));
 
         List<Control> choices = [.. AppServices.LocalShells.Select(Open)];
         List<HostEntry> own = Sorted(_library.Hosts.Where(h => h.Kind == HostKind.Local)).ToList();
@@ -326,6 +334,12 @@ public sealed partial class HostListView : UserControl
         choices.AddRange(own.Select(Open));
         choices.Add(new Separator());
         choices.Add(Item(L.T("Add a shell of your own"), () => _ = AddAsync(HostKind.Local)));
+        if (own.Count > 0)
+        {
+            choices.Add(new MenuItem { Header = L.T("Edit"), ItemsSource = own.Select(shell => Named(shell, () => _ = EditAsync(shell))).ToList() });
+            choices.Add(new MenuItem { Header = L.T("Delete"), ItemsSource = own.Select(shell => Named(shell, () => _ = RemoveAsync(shell))).ToList() });
+        }
+
         return choices;
     }
 
@@ -505,7 +519,11 @@ public sealed partial class HostListView : UserControl
 
     private async Task RemoveAsync(HostEntry host)
     {
-        if (!await _dialogs.ConfirmAsync(L.T("Delete server"), L.T("\"{0}\" and its saved password will be deleted.", host.Name), L.T("Delete"), danger: true)) return;
+        // A shell of this computer is no server, and has no password.
+        bool shell = host.Kind == HostKind.Local;
+        string title = shell ? L.T("Delete") : L.T("Delete server");
+        string message = shell ? L.T("\"{0}\" will be deleted.", host.Name) : L.T("\"{0}\" and its saved password will be deleted.", host.Name);
+        if (!await _dialogs.ConfirmAsync(title, message, L.T("Delete"), danger: true)) return;
 
         // By id: a sync that ran while the question was up has put other objects in the list.
         _library.Hosts.RemoveAll(h => h.Id == host.Id);
@@ -601,7 +619,7 @@ public sealed partial class HostListView : UserControl
     private List<HostEntry> ActedOn(HostEntry host) => _selected.Contains(host.Id) ? SelectedHosts.ToList() : [host];
 
     private IEnumerable<HostEntry> HostsUnder(HostGroup group) =>
-        _library.Hosts.Where(h => h.GroupId == group.Id).Concat(_library.Groups.Where(g => g.ParentId == group.Id).SelectMany(HostsUnder));
+        Listed.Where(h => h.GroupId == group.Id).Concat(_library.Groups.Where(g => g.ParentId == group.Id).SelectMany(HostsUnder));
 
     private void ToggleSelected(HostEntry host)
     {
@@ -700,7 +718,7 @@ public sealed partial class HostListView : UserControl
     /// </summary>
     private void ShowLocalShells()
     {
-        if (_localShells is not null) _localShells.IsVisible = _library.Hosts.Count == 0;
+        if (_localShells is not null) _localShells.IsVisible = !Listed.Any();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -736,7 +754,7 @@ public sealed partial class HostListView : UserControl
         if (filter.Length > 0)
         {
             // A search shows matches from every group, ignoring what is collapsed.
-            foreach (HostEntry host in Sorted(_library.Hosts.Where(h => Matches(h, filter)))) _rows.Children.Add(Row(host, 0));
+            foreach (HostEntry host in Sorted(Listed.Where(h => Matches(h, filter)))) _rows.Children.Add(Row(host, 0));
             if (_rows.Children.Count == 0) _rows.Children.Add(Hint(L.T("No matching servers.")));
             return;
         }
@@ -817,7 +835,7 @@ public sealed partial class HostListView : UserControl
             if (!group.Collapsed) AddLevel(group.Id, depth + 1);
         }
 
-        foreach (HostEntry host in Sorted(_library.Hosts.Where(h => h.GroupId == parent))) _rows.Children.Add(Row(host, depth));
+        foreach (HostEntry host in Sorted(Listed.Where(h => h.GroupId == parent))) _rows.Children.Add(Row(host, depth));
     }
 
     private static TextBlock Hint(string text) => new() { Text = text, Foreground = ElioColors.TextMuted, FontSize = 12, LineHeight = 17, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 6, 6) };

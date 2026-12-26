@@ -37,10 +37,11 @@ internal sealed class McpToolStandIn : IAsyncDisposable
 
     public async Task SayAsync(string line) => await _said.Writer.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
 
+    /// <exception cref="EndOfStreamException">The line has ended, and no answer will come.</exception>
     public async Task<JsonElement> HearAsync()
     {
-        string? line = await _answers.ReadLineAsync().WaitAsync(Patience);
-        using JsonDocument document = JsonDocument.Parse(line!);
+        string line = await _answers.ReadLineAsync().WaitAsync(Patience) ?? throw new EndOfStreamException();
+        using JsonDocument document = JsonDocument.Parse(line);
         return document.RootElement.Clone();
     }
 
@@ -55,5 +56,9 @@ internal sealed class McpToolStandIn : IAsyncDisposable
     {
         await _said.Writer.CompleteAsync();
         await Exit.WaitAsync(Patience);
+
+        // Whoever still waits for an answer hears now that none will come. Left alone, that wait would fail half a minute
+        // later in the middle of another test, and one of those looks for errors nobody has seen.
+        await _heard.Writer.CompleteAsync();
     }
 }

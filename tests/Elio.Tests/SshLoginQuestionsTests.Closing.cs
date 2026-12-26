@@ -21,6 +21,9 @@ public sealed partial class SshLoginQuestionsTests
     /// </summary>
     private sealed class ChannelServer : IDisposable
     {
+        // What the server calls the channel it opens. Clients count theirs from 0.
+        private const uint OwnNumber = 1000;
+
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly SemaphoreSlim _refused = new(0);
         private volatile Wire? _wire;
@@ -32,7 +35,7 @@ public sealed partial class SshLoginQuestionsTests
             /// <summary>The server has closed it.</summary>
             public volatile bool Over;
 
-            /// <summary>The one number is used in both directions here.</summary>
+            /// <summary>The one the client gave it. The server uses it too, except where it opened the channel itself.</summary>
             public uint Number => number;
 
             /// <summary>Done once the client has closed it.</summary>
@@ -67,6 +70,10 @@ public sealed partial class SshLoginQuestionsTests
             await _wire.SendAsync(new Writer().Byte(ChannelClose).UInt32(channel.Number));
             await Task.WhenAny(channel.Closed.Task, Task.Delay(patience));
         }
+
+        /// <summary>Opens a channel to the client, as a server does for a program there that wants to show a window.</summary>
+        public Task OpenAsync() =>
+            _wire!.SendAsync(new Writer().Byte(ChannelOpen).Text(ShellRequests.X11Channel).UInt32(OwnNumber).UInt32(1 << 16).UInt32(1 << 14).Text("127.0.0.1").UInt32(40000));
 
         /// <summary>Asks for something that no client knows, and so has to be refused. The result is whether it was by then.</summary>
         public async Task<bool> AskAsync(TimeSpan patience)
@@ -104,6 +111,11 @@ public sealed partial class SshLoginQuestionsTests
                             uint opened = read.UInt32();
                             _last = channels[opened] = new Channel(opened);
                             await wire.SendAsync(new Writer().Byte(ChannelOpened).UInt32(opened).UInt32(opened).UInt32(1 << 21).UInt32(1 << 15));
+                            break;
+
+                        case ChannelOpened:
+                            uint own = read.UInt32();
+                            channels[own] = new Channel(read.UInt32());
                             break;
 
                         case ChannelRequest:
@@ -246,6 +258,28 @@ public sealed partial class SshLoginQuestionsTests
 
         Assert.True(refused);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => done.WaitAsync(Patience));
+        await RunAnotherAsync(client, server);
+    }
+
+    [Fact]
+    public async Task AChannelOfTheServersThatFailsToClose_EndsNothingElse()
+    {
+        // The library serves such a channel on a thread that nobody watches, and an error that is not taken there ends the
+        // whole program.
+        using var server = new ChannelServer();
+        using var sending = new MiddleOfSending();
+        using SshClient client = await server.ConnectAsync(sending);
+        client.AcceptChannels(ShellRequests.X11Channel, _ => { });
+        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sending.Of("SSH_MSG_CHANNEL_CLOSE", () =>
+        {
+            closing.SetResult();
+            throw new ArgumentNullException();
+        });
+
+        await server.OpenAsync();
+
+        await closing.Task.WaitAsync(Patience);
         await RunAnotherAsync(client, server);
     }
 }

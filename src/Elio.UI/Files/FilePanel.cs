@@ -85,6 +85,7 @@ public sealed class FilePanel : UserControl
     private bool _quiet;
     private HashSet<string>? _restore;
     private CancellationTokenSource? _viewing;
+    private Task _rebuilding = Task.CompletedTask;
     private CancellationTokenSource? _listing;
 
     // The listing that is still being waited for, if any. A job that ends meanwhile must not start a listing of its own over it.
@@ -736,16 +737,16 @@ public sealed class FilePanel : UserControl
         string? first = wanted is null ? null : await wanted;
         if (Follows) first ??= _along;
         if (first is null && FirstFolder is { Length: > 0 } folder) first = FullPath(folder, start);
-        if (first is null || await NavigateAsync(first))
+        if (first is null || await ShowFolderAsync(first, starting: true))
         {
-            if (first is null) await NavigateAsync(start);
+            if (first is null) await ShowFolderAsync(start, starting: true);
             return;
         }
 
         // Where the terminal is may be closed to the user who logs in, as /root is after sudo in it, and the folder a server
         // is to start in may be gone. What is shown then is not what was asked for, so the reason stays.
         string why = StatusText;
-        if (await NavigateAsync(start)) ShowError(why);
+        if (await ShowFolderAsync(start, starting: true)) ShowError(why);
     }
 
     /// <summary>Goes where the terminal has gone. A list that is still being connected to begins there.</summary>
@@ -771,8 +772,14 @@ public sealed class FilePanel : UserControl
         if (Source.Parent(CurrentPath) is string parent) _ = NavigateAsync(parent);
     }
 
+    /// <summary>Raised when another folder is shown than before, but not for the one the panel starts in, which nobody went to.</summary>
+    public event Action<string>? WentTo;
+
     /// <summary>Shows a folder. A newer request replaces one still loading. False if it could not be shown, and the status line says why.</summary>
-    public async Task<bool> NavigateAsync(string path, bool keepSelection = false, bool searchSubfolders = true)
+    public Task<bool> NavigateAsync(string path, bool keepSelection = false, bool searchSubfolders = true) =>
+        ShowFolderAsync(path, starting: false, keepSelection, searchSubfolders);
+
+    private async Task<bool> ShowFolderAsync(string path, bool starting, bool keepSelection = false, bool searchSubfolders = true)
     {
         _listing?.Cancel();
         var listing = new CancellationTokenSource();
@@ -802,6 +809,7 @@ public sealed class FilePanel : UserControl
             {
                 EndFind();
                 FrequentFolders.Shared.Visit(FolderKey, path);
+                if (!starting) WentTo?.Invoke(path);
             }
             else if (searchSubfolders)
             {
@@ -818,6 +826,11 @@ public sealed class FilePanel : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            // The files of the folder that stays may still be put in order. Once they are, the status line says how many there
+            // are, and that would take the place of the reason.
+            await _rebuilding;
+            if (listing.IsCancellationRequested) return true;
+
             _path.Text = CurrentPath;
             ShowError($"{path}: {ErrorText.Of(ex)}");
             Failed?.Invoke(ex);
@@ -907,7 +920,9 @@ public sealed class FilePanel : UserControl
     /// </summary>
     /// <param name="delay">How long to wait for more typing first.</param>
     /// <param name="keepScroll">Stay where the list is scrolled to, for when more results arrive while it is being read.</param>
-    private async Task RebuildAsync(TimeSpan delay = default, bool keepScroll = false)
+    private Task RebuildAsync(TimeSpan delay = default, bool keepScroll = false) => _rebuilding = RebuildNowAsync(delay, keepScroll);
+
+    private async Task RebuildNowAsync(TimeSpan delay, bool keepScroll)
     {
         _viewing?.Cancel();
         var viewing = new CancellationTokenSource();

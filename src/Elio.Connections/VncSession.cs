@@ -7,6 +7,18 @@ using Elio.Core;
 
 namespace Elio.Connections;
 
+/// <summary>What becomes of a key that pastes.</summary>
+public enum VncPasteKey
+{
+    Goes,
+
+    /// <summary>It is pressed later, by <see cref="VncSession.Paste"/>.</summary>
+    Waits,
+
+    /// <summary>It is not pressed at all, since another one waits already.</summary>
+    IsDropped,
+}
+
 /// <summary>
 /// A desktop over VNC as the desktop view knows one: pictures in, pointer and keys out. <see cref="VncConnector"/> makes
 /// it, once the server has let it in.
@@ -463,6 +475,7 @@ public sealed class VncSession : IRdpSession
 
     public void MouseMove(int x, int y)
     {
+        if (Waits(() => MouseMove(x, y))) return;
         (int width, int height) = Size();
         (x, y) = (Math.Clamp(x, 0, Math.Max(0, width - 1)), Math.Clamp(y, 0, Math.Max(0, height - 1)));
         if (x == _x && y == _y) return;
@@ -470,22 +483,32 @@ public sealed class VncSession : IRdpSession
         SendPointer(_buttons, move: true);
     }
 
-    private (int Width, int Height) Size()
+    /// <summary>Where the pointer was last put.</summary>
+    public (int X, int Y) Pointer => (_x, _y);
+
+    /// <summary>How large the desktop is now.</summary>
+    public (int Width, int Height) Size()
     {
         lock (_gate) return (_width, _height);
     }
 
     public void MouseButton(RdpPointerButton button, bool pressed)
     {
+        if (Waits(() => MouseButton(button, pressed))) return;
+
         // VNC knows three. The two at the side of a mouse have no number in it.
         int bit = button switch { RdpPointerButton.Left => 1, RdpPointerButton.Middle => 2, RdpPointerButton.Right => 4, _ => 0 };
         int buttons = pressed ? _buttons | bit : _buttons & ~bit;
         if (buttons == _buttons) return;
+        if (pressed) Presses++;
+        if (pressed && button == RdpPointerButton.Middle) PastingSelected?.Invoke();
         SendPointer(_buttons = buttons);
     }
 
     public void Wheel(bool vertical, int units)
     {
+        if (Waits(() => Wheel(vertical, units))) return;
+
         // The wheel is made of buttons here, pressed once for every notch. What does not make up a whole one waits for
         // the rest.
         int turned = (vertical ? _wheelUp : _wheelRight) + units;
@@ -514,11 +537,72 @@ public sealed class VncSession : IRdpSession
 
     public void Key(int scancode, bool pressed) => Key(scancode, null, pressed);
 
+    /// <summary>
+    /// Asked whenever Ctrl+V or another key that pastes is pressed, since what it pastes may have to be brought to the
+    /// desktop first.
+    /// </summary>
+    public Func<VncPasteKey>? Pasting { get; set; }
+
+    /// <summary>
+    /// Called before the middle button of the mouse or Shift+Insert is pressed. In some programs these paste what was
+    /// selected last, and not what was copied.
+    /// </summary>
+    public Action? PastingSelected { get; set; }
+
+    /// <summary>How many keys and buttons of the mouse were pressed so far. Ctrl, Shift and the like do not count, nor does what waits.</summary>
+    public int Presses { get; private set; }
+
+    // The key that waits, with the others that were held. What is typed and clicked after it waits too for a while, so
+    // that all of it arrives in its order.
+    private (int Scancode, string? Symbol, IReadOnlyList<int> With)? _pasteKey;
+    private List<Action>? _afterPaste;
+
+    /// <summary>Presses the key that waits, whether or not Ctrl or Shift is still held, and lets what came after it follow.</summary>
+    public void Paste()
+    {
+        if (_pasteKey is not (var scancode, var symbol, var with)) return;
+        _pasteKey = null;
+        if (scancode == VncKeys.Insert) PastingSelected?.Invoke();
+        int[] gone = [.. with.Except(_keys.Modifiers())];
+        foreach (int modifier in gone) SendAll(_keys.Press(modifier, null, Environment.TickCount64));
+        SendAll(_keys.Press(scancode, symbol, Environment.TickCount64));
+        foreach (int pressed in (int[])[scancode, .. gone])
+            if (_keys.Release(pressed) is { } up) SendKey(up);
+        LetOthersPass();
+    }
+
+    /// <summary>Lets what was typed and clicked after a key that waits go ahead of it.</summary>
+    public void LetOthersPass()
+    {
+        if (_afterPaste is not { } waiting) return;
+        _afterPaste = null;
+        foreach (Action input in waiting) input();
+    }
+
+    private bool Waits(Action input)
+    {
+        _afterPaste?.Add(input);
+        return _afterPaste is not null;
+    }
+
+    private void SendAll(IReadOnlyList<VncKey> keys)
+    {
+        foreach (VncKey key in keys) SendKey(key);
+    }
+
     public void Key(int scancode, string? symbol, bool pressed)
     {
+        if (Waits(() => Key(scancode, symbol, pressed))) return;
         if (pressed)
         {
-            foreach (VncKey key in _keys.Press(scancode, symbol, Environment.TickCount64)) SendKey(key);
+            bool pastes = _keys.Pastes(scancode, symbol);
+            VncPasteKey paste = pastes && Pasting is { } asked ? asked() : VncPasteKey.Goes;
+            if (paste == VncPasteKey.Waits) (_pasteKey, _afterPaste) = ((scancode, symbol, _keys.Modifiers()), []);
+            if (paste != VncPasteKey.Goes) return;
+
+            if (pastes && scancode == VncKeys.Insert) PastingSelected?.Invoke();
+            if (!VncKeys.IsModifier(scancode)) Presses++;
+            SendAll(_keys.Press(scancode, symbol, Environment.TickCount64));
         }
         else if (_keys.Release(scancode) is { } key)
         {
@@ -526,10 +610,14 @@ public sealed class VncSession : IRdpSession
         }
     }
 
-    public void Text(string text) => SendInput(null, text);
+    public void Text(string text)
+    {
+        if (!Waits(() => Text(text))) SendInput(null, text);
+    }
 
     public void ReleaseAll()
     {
+        if (Waits(ReleaseAll)) return;
         foreach (VncKey key in _keys.ReleaseAll()) SendKey(key);
         if (_buttons != 0) SendPointer(_buttons = 0);
     }

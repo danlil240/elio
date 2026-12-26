@@ -446,7 +446,7 @@ public sealed class AiPanelTests : TempDataDirectoryTest
         window.Until(() => line.Exit.IsCompleted, "the end of the line");
         Assert.Empty(window.All<UserControl>("ai-question-card"));
         Finish(window, line.DisposeAsync().AsTask(), "its end");
-        Assert.True(call.IsCompleted || !call.IsCompletedSuccessfully);
+        Assert.Throws<EndOfStreamException>(() => Finished(window, call));
     });
 
     [EngineFact]
@@ -836,6 +836,6 @@ public sealed class AiPanelTests : TempDataDirectoryTest
         window.Until(() => Found() == "gone", "the command to be stopped");
         window.Until(() => line.Exit.IsCompleted, "the end of the line");
         Finish(window, line.DisposeAsync().AsTask(), "its end");
-
+        Assert.Throws<EndOfStreamException>(() => Finished(window, call));
     }));
 }

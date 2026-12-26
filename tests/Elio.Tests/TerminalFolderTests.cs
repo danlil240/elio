@@ -268,6 +268,26 @@ public sealed class TerminalFolderTests
         });
 
         [Fact]
+        public void WhyItCannotGoThere_StaysWhenTheFolderBeforeIsPutInOrderOnlyThen() => app.Run(window =>
+        {
+            // So many files that putting them in order takes longer than to hear that there is no such folder.
+            MemoryFileSource source = Server();
+            for (int i = 0; i < 100_000; i++) source.File("/srv/" + i);
+            FilePanel panel = Show(window, source);
+            _ = panel.StartAsync(Task.FromResult<string?>("/srv"));
+            UntilAt(window, panel, "/srv");
+            Assert.Empty(panel.Rows);
+
+            Task<bool> gone = panel.NavigateAsync("/nowhere");
+            window.Until(() => gone.IsCompleted && panel.Rows.Count > 0, "the files, and the answer");
+            window.Settle();
+            Assert.False(gone.Result);
+            Assert.Equal("/srv", panel.CurrentPath);
+            Assert.Equal("/nowhere: No such folder", panel.StatusText);
+            Close(panel);
+        });
+
+        [Fact]
         public void TheButton_IsThereWithATerminalToFollow_AndIsRemembered() => app.Run(window =>
         {
             Assert.False(AppServices.Settings.FilesFollowTerminal);

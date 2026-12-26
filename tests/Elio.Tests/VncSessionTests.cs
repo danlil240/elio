@@ -299,6 +299,129 @@ public sealed class VncSessionTests
         }
     });
 
+    private const int Control = 0x1D, Shift = 0x2A, V = 0x2F, B = 0x30, Insert = 0xE052;
+
+    // The next keys and clicks that go out: +76 for a V that is pressed, @1 for the left button.
+    private static async Task<string> InputAsync(VncStandIn.Visitor visitor, int count)
+    {
+        var input = new List<string>();
+        while (input.Count < count)
+        {
+            byte[] message = await visitor.NextAsync();
+            if (message[0] == 4) input.Add((message[1] == 0 ? "-" : "+") + BinaryPrimitives.ReadUInt32BigEndian(message.AsSpan(4)).ToString("X"));
+            if (message[0] == 5) input.Add("@" + message[1]);
+        }
+
+        return string.Join(' ', input);
+    }
+
+    private static void Tap(VncSession session, int key, string? symbol = null)
+    {
+        session.Key(key, symbol, pressed: true);
+        session.Key(key, symbol, pressed: false);
+    }
+
+    [Fact]
+    public Task AKeyThatPastesWaitsForWhatItPastes_AndWhatIsTypedAfterItWaitsToo() => RunAsync(async (visitor, session) =>
+    {
+        int asked = 0;
+        session.Pasting = () =>
+        {
+            asked++;
+            return VncPasteKey.Waits;
+        };
+
+        session.Key(Control, pressed: true);
+        Tap(session, V, "v");
+        session.Key(Control, pressed: false);
+        Tap(session, B, "b");
+        session.MouseButton(RdpPointerButton.Left, pressed: true);
+        session.MouseButton(RdpPointerButton.Left, pressed: false);
+        session.Wheel(vertical: true, 120);
+        session.Text("c");
+        Assert.Equal((1, 0), (asked, session.Presses));
+        session.Paste();
+        Assert.Equal("+FFE3 +76 -76 -FFE3 +62 -62 @1 @0 @8 @0 +63 -63", await InputAsync(visitor, 12));
+        Assert.Equal(2, session.Presses);
+
+        // Once is enough.
+        session.Paste();
+        Tap(session, B, "b");
+        Assert.Equal("+62 -62", await InputAsync(visitor, 2));
+    });
+
+    [Fact]
+    public Task WhatIsTypedAfterAKeyThatPastesCanGoAheadOfIt() => RunAsync(async (visitor, session) =>
+    {
+        session.Pasting = () => VncPasteKey.Waits;
+        session.Key(Control, pressed: true);
+        session.Key(Shift, pressed: true);
+        Tap(session, V, "V");
+        session.Key(Shift, pressed: false);
+        session.Key(Control, pressed: false);
+        session.LetOthersPass();
+        Assert.Equal("+FFE3 +FFE1 -FFE1 -FFE3", await InputAsync(visitor, 4));
+        Tap(session, B, "b");
+        Assert.Equal("+62 -62", await InputAsync(visitor, 2));
+
+        // The keys it was pressed with are pressed again for it, and only those that are not held any more.
+        session.Key(Shift, pressed: true);
+        session.Paste();
+        Assert.Equal("+FFE1 +FFE3 +56 -56 -FFE3", await InputAsync(visitor, 5));
+        session.Key(Shift, pressed: false);
+        Assert.Equal("-FFE1", await InputAsync(visitor, 1));
+
+        // One that waits for something that never comes holds nothing up.
+        session.Key(Control, pressed: true);
+        Tap(session, V, "v");
+        session.ReleaseAll();
+        session.LetOthersPass();
+        Tap(session, B, "b");
+        Assert.Equal("+FFE3 -FFE3 +62 -62", await InputAsync(visitor, 4));
+    });
+
+    [Fact]
+    public Task AKeyThatPastesGoesOutLikeAnyOther_OrNotAtAll() => RunAsync(async (visitor, session) =>
+    {
+        VncPasteKey what = VncPasteKey.Goes;
+        session.Pasting = () => what;
+        session.Key(Control, pressed: true);
+        Tap(session, V, "v");
+        what = VncPasteKey.IsDropped;
+        Tap(session, V, "v");
+        Tap(session, B, "b");
+        session.Key(Control, pressed: false);
+        Assert.Equal("+FFE3 +76 -76 +62 -62 -FFE3", await InputAsync(visitor, 6));
+        Assert.Equal(2, session.Presses);
+    });
+
+    [Fact]
+    public Task WhatPastesTheSelectionIsSaidBeforeItIsPressed() => RunAsync(async (visitor, session) =>
+    {
+        // Counted in keys and clicks that have gone out by then.
+        int said = 0;
+        session.PastingSelected = () => said++;
+        session.MouseButton(RdpPointerButton.Left, pressed: true);
+        session.MouseButton(RdpPointerButton.Left, pressed: false);
+        session.Key(Control, pressed: true);
+        Tap(session, V, "v");
+        session.Key(Control, pressed: false);
+        Assert.Equal(0, said);
+
+        session.MouseButton(RdpPointerButton.Middle, pressed: true);
+        session.MouseButton(RdpPointerButton.Middle, pressed: false);
+        Assert.Equal(1, said);
+        session.Key(Shift, pressed: true);
+        Tap(session, Insert);
+        Assert.Equal(2, said);
+        session.Pasting = () => VncPasteKey.Waits;
+        Tap(session, Insert);
+        Assert.Equal(2, said);
+        session.Paste();
+        Assert.Equal(3, said);
+        await InputAsync(visitor, 2 + 4 + 2 + 1 + 4);
+    });
+
     [Fact]
     public Task TheConsoleOfAVirtualMachineGetsKeysByTheirPlace() => RunAsync(async (visitor, session) =>
     {

@@ -141,10 +141,17 @@ internal sealed record X11Display(string? Host, string? SocketPath, int Number, 
         }
     }
 
-    /// <summary>Looks through an authority file: records of family, address, display number, method name and data.</summary>
-    internal static byte[]? FindCookie(ReadOnlySpan<byte> file, int number)
+    /// <summary>Looks through an authority file for the cookie of a display.</summary>
+    internal static byte[]? FindCookie(ReadOnlySpan<byte> file, int number) => Cookies(file, number) is [var first, ..] ? first.Value : null;
+
+    /// <summary>
+    /// The cookies for a display in an authority file, each with the name of the computer it is for. The file is made of
+    /// records of family, address, display number, method name and data.
+    /// </summary>
+    internal static List<(string Host, byte[] Value)> Cookies(ReadOnlySpan<byte> file, int number)
     {
         string wanted = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var cookies = new List<(string, byte[])>();
         int offset = 0;
 
         static bool Field(ReadOnlySpan<byte> file, ref int offset, out ReadOnlySpan<byte> value)
@@ -162,12 +169,13 @@ internal sealed record X11Display(string? Host, string? SocketPath, int Number, 
         while (offset + 2 <= file.Length)
         {
             offset += 2;
-            if (!Field(file, ref offset, out _) || !Field(file, ref offset, out ReadOnlySpan<byte> display) || !Field(file, ref offset, out ReadOnlySpan<byte> name) || !Field(file, ref offset, out ReadOnlySpan<byte> data)) return null;
+            if (!Field(file, ref offset, out ReadOnlySpan<byte> address) || !Field(file, ref offset, out ReadOnlySpan<byte> display) || !Field(file, ref offset, out ReadOnlySpan<byte> name) || !Field(file, ref offset, out ReadOnlySpan<byte> data)) break;
 
-            if (Encoding.ASCII.GetString(name) == X11Relay.CookieMethod && Encoding.ASCII.GetString(display) == wanted) return data.ToArray();
+            // GNOME's login screen starts the server before it knows the number, and leaves it out. That stands for any.
+            if (Encoding.ASCII.GetString(name) == X11Relay.CookieMethod && (display.IsEmpty || Encoding.ASCII.GetString(display) == wanted)) cookies.Add((Encoding.UTF8.GetString(address), data.ToArray()));
         }
 
-        return null;
+        return cookies;
     }
 }
 
@@ -196,15 +204,13 @@ internal static class X11Relay
         {
             try
             {
-                Pump(server, channel);
+                using (channel) Pump(server, channel);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException or InvalidOperationException)
+            catch (Exception)
             {
-                // The other direction notices and ends the connection.
-            }
-            finally
-            {
-                channel.Dispose();
+                // The other direction notices and ends the connection. Whatever went wrong stays here, as nobody else takes it
+                // on this thread and it would end Elio: the connection may be lost, the terminal closed, or the program there
+                // gone or not reading any more.
             }
         })
         { IsBackground = true, Name = "X11 to server" };

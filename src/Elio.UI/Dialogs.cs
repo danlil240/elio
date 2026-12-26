@@ -566,6 +566,11 @@ public sealed partial class DialogHost : Panel
         // A path reads from left to right in every language. In a window that is turned around, its first slash would stand at
         // its end.
         foreach (TextBox path in new[] { key, folder, shared }) path.FlowDirection = FlowDirection.LeftToRight;
+
+        // The menu of the button for local shells has them all. Whoever adds one as a server wants it among those too, and
+        // where there is no such button the list is the only place for it.
+        CheckBox listed = Check(L.T("Show it in the server list too"), existing is null ? newKind != HostKind.Local : !existing.OnlyInMenu, "shell-in-list");
+        listed.IsVisible = AppServices.LocalShells.Count > 0;
         var local = new StackPanel
         {
             Spacing = 12,
@@ -573,6 +578,7 @@ public sealed partial class DialogHost : Panel
             {
                 Field(L.T("Starting folder (empty for your home folder)"), folder),
                 Field(L.T("Environment variables (one per line: NAME=value)"), variables),
+                listed,
             },
         };
         ComboBox dataBits = Choice(["5", "6", "7", "8"], Math.Max(0, Array.IndexOf(dataBitChoices, line.DataBits)), "data-bits");
@@ -836,6 +842,7 @@ public sealed partial class DialogHost : Panel
                 Serial = serialSettings,
                 Directory = rdp ? (sharing.Length == 0 ? null : sharing) : ftp ? ftpFields.Folder : chosen != HostKind.Local || string.IsNullOrWhiteSpace(folder.Text) ? null : folder.Text.Trim(),
                 Environment = environment,
+                OnlyInMenu = chosen == HostKind.Local && listed.IsChecked != true,
                 LogOutput = logOutput.IsChecked == true,
                 RecordSessions = recordSessions.IsChecked == true,
                 ShareConnection = ssh && shareConnection.IsChecked == true,
@@ -879,6 +886,9 @@ public sealed partial class DialogHost : Panel
         Control identityField = Field(L.T("Identity"), identity);
         Control userField = Field(L.T("User name"), user);
         Control keyField = Field(L.T("Private key file (optional)"), key);
+        Control groupField = Field(L.T("Group"), group);
+        Control tagsField = Field(L.T("Tags (separated by commas)"), tags);
+        Control notesField = Field(L.T("Notes (for you to read; nothing in them is sent to the server)"), notes);
 
         // What an SSH server with these choices would connect with if it said nothing itself: with the identity
         // picked here, or without it, which is what the first entry of the identity list has to show.
@@ -944,6 +954,10 @@ public sealed partial class DialogHost : Panel
         kerberos.Box.IsCheckedChanged += (_, _) => ShowInherited();
         mosh.Box.IsCheckedChanged += (_, _) => ShowInherited();
 
+        // Where it stands in the list and how it is found there, for what is in the list.
+        void ShowPlace() => groupField.IsVisible = tagsField.IsVisible = notesField.IsVisible = (HostKind)kind.SelectedIndex != HostKind.Local || listed.IsChecked == true;
+        listed.IsCheckedChanged += (_, _) => ShowPlace();
+
         // Shows the fields that mean something for the chosen kind of connection.
         void ShowKind()
         {
@@ -979,6 +993,7 @@ public sealed partial class DialogHost : Panel
             kerberos.Box.IsVisible = ssh && Kerberos.IsSupported;
             reconnect.IsVisible = chosen != HostKind.Local;
             terminal.ShowFor(chosen);
+            ShowPlace();
 
             // The user name and key fields are shown or hidden there, by the kind and by the identity together.
             ShowInherited();
@@ -1000,7 +1015,7 @@ public sealed partial class DialogHost : Panel
         ShowKind();
 
         return Frame(
-            existing is not null ? L.T("Edit server") : newKind == HostKind.Local ? L.T("Add a shell of your own") : L.T("Add server"),
+            existing is { Kind: HostKind.Local } ? L.T("Edit") : existing is not null ? L.T("Edit server") : newKind == HostKind.Local ? L.T("Add a shell of your own") : L.T("Add server"),
             new ScrollViewer
             {
                 MaxHeight = 500,
@@ -1023,9 +1038,9 @@ public sealed partial class DialogHost : Panel
                         sharedField,
                         vncNote,
                         ftpFields.View,
-                        Field(L.T("Group"), group),
-                        Field(L.T("Tags (separated by commas)"), tags),
-                        Field(L.T("Notes (for you to read; nothing in them is sent to the server)"), notes),
+                        groupField,
+                        tagsField,
+                        notesField,
                         toggleAdvanced,
                         advanced,
                         desktopPart,

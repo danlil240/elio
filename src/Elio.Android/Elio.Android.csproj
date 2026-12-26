@@ -5,7 +5,7 @@
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <!-- Not the original's sh.elio.app: this fork is signed with another key, and Google Play must not replace it. -->
     <ApplicationId>sh.elio.app.local</ApplicationId>
-    <ApplicationVersion>10</ApplicationVersion>
+    <ApplicationVersion>11</ApplicationVersion>
     <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

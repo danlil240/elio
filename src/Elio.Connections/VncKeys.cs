@@ -31,7 +31,9 @@ internal readonly record struct VncKey(uint Keysym, int Scancode, bool Pressed);
 /// </remarks>
 internal sealed class VncKeys(VncKeyboard keyboard)
 {
-    private const int LeftControl = 0x1D, LeftShift = 0x2A, RightShift = 0x36, LeftAlt = 0x38, RightAlt = 0xE038, LeftMeta = 0xE05B, RightMeta = 0xE05C;
+    public const int Insert = 0xE052;
+
+    private const int LeftControl = 0x1D, RightControl = 0xE01D, PlaceOfV = 0x2F, LeftShift = 0x2A, RightShift = 0x36, LeftAlt = 0x38, RightAlt = 0xE038, LeftMeta = 0xE05B, RightMeta = 0xE05C;
     private const uint AltLeft = 0xFFE9, SuperLeft = 0xFFEB, ModeSwitch = 0xFF7E, ThirdLevel = 0xFE03;
 
     // Windows presses the Ctrl of an AltGr in the same moment as the Alt. Nobody is that quick with two fingers.
@@ -77,6 +79,24 @@ internal sealed class VncKeys(VncKeyboard keyboard)
         keys.Add(new VncKey(keysym, scancode, true));
         return keys;
     }
+
+    /// <summary>Whether a key pastes, with the others that are held: Ctrl+V, Ctrl+Shift+V as in terminals, or Shift+Insert.</summary>
+    /// <param name="symbol">As for <see cref="Press"/>.</param>
+    public bool Pastes(int scancode, string? symbol)
+    {
+        bool control = _held.ContainsKey(LeftControl) || _held.ContainsKey(RightControl);
+        if (_held.ContainsKey(LeftAlt) || _held.ContainsKey(RightAlt) || _held.ContainsKey(LeftMeta) || _held.ContainsKey(RightMeta)) return false;
+        if (scancode == Insert) return !control && (_held.ContainsKey(LeftShift) || _held.ContainsKey(RightShift));
+
+        // Where a keyboard has other letters than Latin ones, programs go by the place of the key.
+        return control && (symbol is "v" or "V" || (scancode == PlaceOfV && (string.IsNullOrEmpty(symbol) || !char.IsAscii(symbol[0]))));
+    }
+
+    /// <summary>The keys held that change what others mean, by their places.</summary>
+    public IReadOnlyList<int> Modifiers() => [.. _held.Keys.Where(IsModifier)];
+
+    public static bool IsModifier(int scancode) =>
+        scancode is LeftControl or RightControl or LeftShift or RightShift or LeftAlt or RightAlt or LeftMeta or RightMeta;
 
     /// <summary>What to send for a key that was let go of, which is nothing for one that never went down.</summary>
     public VncKey? Release(int scancode) => _held.Remove(scancode, out uint keysym) ? new VncKey(keysym, scancode, false) : null;

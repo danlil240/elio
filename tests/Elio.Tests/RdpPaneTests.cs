@@ -107,6 +107,65 @@ public sealed class RdpPaneTests(WindowFixture app)
     });
 
     [Fact]
+    public void ANoteInACornerOfADesktop_IsClosedOrAnswered_AndLeavesTheKeysWithTheDesktop() => app.Run(window =>
+    {
+        var pane = new RdpPane(new HostEntry { Name = "desktop" });
+        var other = new Window { Content = pane.Frame, Width = 600, Height = 400 };
+        other.Show(window.Window);
+        var happened = new List<string>();
+        object owner = new(), somebody = new();
+        void Press(string tag)
+        {
+            window.Settle();
+            window.Click(window.Find<Button>(tag, pane.Frame));
+            window.Settle();
+        }
+
+        try
+        {
+            pane.View.Focus();
+            Assert.Null(pane.NoteMessage);
+
+            // One that only says something goes by itself, and can be closed before.
+            pane.ShowNote(owner, "first", TimeSpan.FromMinutes(1), onClose: () => happened.Add("first closed"));
+            Assert.Equal("first", pane.NoteMessage);
+            window.Settle();
+            Assert.Empty(window.All<Button>("note-action", pane.Frame));
+            Press("note-close");
+            Assert.Equal((null, "first closed"), (pane.NoteMessage, string.Join(", ", happened)));
+            Assert.True(pane.View.IsFocused);
+
+            // Its button does one thing, and that is not to close it.
+            pane.ShowNote(owner, "second", TimeSpan.FromMinutes(1), "Do it", () => happened.Add("second done"), () => happened.Add("second closed"));
+            Press("note-action");
+            Assert.Equal((null, "first closed, second done"), (pane.NoteMessage, string.Join(", ", happened)));
+            Assert.True(pane.View.IsFocused);
+
+            // One without an end is there until its owner takes it away. Nobody else does.
+            pane.ShowNote(owner, "third", null, "Cancel", () => { }, () => happened.Add("third closed"));
+            window.Settle();
+            Assert.Empty(window.All<Button>("note-close", pane.Frame));
+            pane.HideNote(somebody);
+            pane.HideNote(null);
+            Assert.Equal("third", pane.NoteMessage);
+
+            // The next one takes its place, and may be shown again from what it calls.
+            pane.ShowNote(somebody, "fourth", null, onClose: () => pane.ShowNote(owner, "fifth", null));
+            Assert.Equal("first closed, second done, third closed", string.Join(", ", happened));
+            pane.HideNote(owner);
+            Assert.Equal("fourth", pane.NoteMessage);
+            pane.HideNote(somebody);
+            Assert.Equal("fifth", pane.NoteMessage);
+            pane.HideNote(owner);
+            Assert.Null(pane.NoteMessage);
+        }
+        finally
+        {
+            other.Close();
+        }
+    });
+
+    [Fact]
     public void ClosingADesktop_DoesNotHoldTheWindowUp_UntilItsTunnelIsDown() => app.Run(window =>
     {
         using var allowed = new ManualResetEventSlim();

@@ -6,9 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.201] - 2026-12-27
+
+Everything in the original's 0.5.1. Much of that was in 0.5.101 already and is described there; this is what is new since. **Open Mac screen** and the Localtonet sign-in stay out.
+
 ### Added
 
 - A click with the middle mouse button closes a tab. A pinned tab stays, as it has no close button either.
+- Files and folders can be copied and pasted on a Linux desktop that you open over VNC, both ways. It has to be a desktop with X11, opened through SSH with the login of its user. Nothing has to be installed there.
+- The file browser remembers which folder of this computer was last open beside each server, and begins there the next time. It always began in your home folder.
+- **Type the clipboard's text**, in the right-click menu of a desktop's tab and in the palette, types what you copied into the desktop key by key. It is for places that take no paste, such as the screen where you sign in, and for VNC servers that do not pass the clipboard on.
+
+### Changed
+
+- The README says how to open the desktop that is on a Linux computer's own screen, with x11vnc through SSH.
+- A shell of your own is no longer added to the servers as well. It is in the menu beside the button for local shells, which has **Edit** and **Delete** for it now, and in the palette. Tick **Show it in the server list too** in its form to have it there, or take the tick away for one you added before.
+- Elio looks for a newer version each time it starts, and every six hours while it runs. A start used to count for nothing if Elio had asked in the six hours before, so somebody who started it again right after a release did not hear of it.
+
+### Fixed
+
+- With X11 forwarding, all of Elio could close when a terminal was closed or lost its connection, or when a program on the server ended or hung, while this computer's display still had something to send to that program.
+- Text copied here was often missing on a desktop shown by x11vnc: it loses what it is sent in its first seconds, and **Paste** stayed grey in the menus of some programs. Letters such as ğ, € and 你 did not arrive at all.
+- When a folder could not be opened while the files of the one before were still being put in order, the reason disappeared again at once.
+- On a Linux without a keyring, or without `secret-tool`, sync was off again after a restart, and nothing had said so. Elio says it in the sync window now, with what to install.
 
 ## [0.5.101] - 2026-12-26
 

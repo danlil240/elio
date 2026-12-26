@@ -77,6 +77,31 @@ namespace Renci.SshNet
         }
 
         /// <summary>
+        /// Connects to a Unix socket on the server, as the user who is logged in there.
+        /// </summary>
+        /// <param name="path">The full path of the socket.</param>
+        /// <returns>A stream that reads what the socket's owner sends and writes to it. Closing it closes the connection.</returns>
+        /// <exception cref="SshException">Nothing listens there, or the server does not open sockets for anyone. OpenSSH does since version 6.7.</exception>
+        public Stream OpenLocalSocket(string path)
+        {
+            ArgumentNullException.ThrowIfNull(path);
+
+            EnsureSessionIsOpen();
+
+            var channel = ((Session)Session!).CreateChannelLocalSocket();
+            try
+            {
+                channel.Open(path);
+                return new RemoteChannelStream(channel);
+            }
+            catch
+            {
+                channel.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
         /// Starts a shell with a terminal, first making the extra requests in <paramref name="requests"/>.
         /// </summary>
         /// <returns>The shell.</returns>
@@ -118,16 +143,14 @@ namespace Renci.SshNet
                     return;
                 }
 
-                using (var stream = new RemoteChannelStream(channel))
+                try
                 {
-                    try
-                    {
-                        handler(stream);
-                    }
-                    catch (Exception)
-                    {
-                        // The handler's failure ends its own channel and nothing else.
-                    }
+                    using var stream = new RemoteChannelStream(channel);
+                    handler(stream);
+                }
+                catch (Exception)
+                {
+                    // What goes wrong in the handler, or as the channel is closed, ends that channel and nothing else.
                 }
             });
         }

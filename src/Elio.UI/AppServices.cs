@@ -401,6 +401,7 @@ public static class AppServices
     public static void SaveLayout()
     {
         SaveHistory();
+        FrequentFolders.Shared.Flush();
         if (OpenViews.All.Any(view => view.TabsToCome)) return;
 
         var layout = new SessionLayout { Window = OpenViews.Windows.LastOrDefault()?.Place };

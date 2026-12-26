@@ -163,6 +163,12 @@ internal sealed class FtpServer : IDisposable
     /// <summary>What happens to the next connection for a file once so many bytes went over it.</summary>
     public (long After, FtpAccident What)? Accident { get; set; }
 
+    /// <summary>
+    /// What has to be so before the accident happens. All that the other side has not read yet is lost with a connection
+    /// that breaks, and on a busy computer that is nearly everything.
+    /// </summary>
+    public Func<bool>? AccidentWaitsFor { get; init; }
+
     /// <summary>Somebody had a whole file and did not hang up.</summary>
     public bool LeftWaiting { get; private set; }
 
@@ -699,6 +705,7 @@ internal sealed class FtpServer : IDisposable
 
         private async Task HappenAsync(TcpClient data, FtpAccident what)
         {
+            while (server.AccidentWaitsFor?.Invoke() == false) await Task.Delay(5, server._stop.Token);
             data.Client.LingerState = new LingerOption(true, 0);
             data.Dispose();
             if (what == FtpAccident.LosesEverything) client.Dispose();

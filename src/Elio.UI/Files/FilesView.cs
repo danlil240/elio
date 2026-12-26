@@ -120,6 +120,12 @@ public sealed class FilesView : UserControl
             Local.Counterpart = Remote;
             Remote.Counterpart = Local;
 
+            // What goes to a server mostly comes from the same folder here, so its files begin there the next time. One that
+            // is gone for now, such as on a drive that is not plugged in, is kept until the user goes to another.
+            string beside = KeyOf(server);
+            Local.FirstFolder = FrequentFolders.Shared.LastBeside(beside);
+            Local.WentTo += folder => FrequentFolders.Shared.OpenBeside(beside, folder);
+
             Local.TransferRequested += rows => Upload(rows.Select(r => r.Path).ToList());
             Remote.TransferRequested += Download;
             Local.RowsDropped += Download;

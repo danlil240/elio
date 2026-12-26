@@ -176,6 +176,9 @@ public sealed class HostEntry : CarriesUnknown
     /// <summary>Variables set for a local shell, on top of the ones Elio itself has.</summary>
     public Dictionary<string, string> Environment { get; set; } = [];
 
+    /// <summary>Whether a local shell is only in the menu of the button that opens those, and not among the servers too.</summary>
+    public bool OnlyInMenu { get; set; }
+
     /// <summary>What there is to say about an FTP server. Null leaves all of it to Elio.</summary>
     public FtpSettings? Ftp { get; set; }
 
@@ -194,13 +197,13 @@ public sealed class HostEntry : CarriesUnknown
 
     // What an entry did not have in 0.3.0. Whatever is added to it from now on belongs here as well: the versions after
     // that one carry along what they do not know, but that one goes on dropping it.
-    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, DesktopSettings? Desktop, FtpSettings? Ftp, Dictionary<string, JsonElement>? Unknown) Later
+    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, DesktopSettings? Desktop, FtpSettings? Ftp, bool OnlyInMenu, Dictionary<string, JsonElement>? Unknown) Later
     {
-        get => (Notes, UseKerberos, TerminalType, Charset, Desktop, Ftp, Unknown);
-        set => (Notes, UseKerberos, TerminalType, Charset, Desktop, Ftp, Unknown) = value;
+        get => (Notes, UseKerberos, TerminalType, Charset, Desktop, Ftp, OnlyInMenu, Unknown);
+        set => (Notes, UseKerberos, TerminalType, Charset, Desktop, Ftp, OnlyInMenu, Unknown) = value;
     }
 
-    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{DesktopSettings.TextOf(Desktop)}\n{FtpSettings.TextOf(Ftp)}\n{Unknown?.Count}";
+    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{DesktopSettings.TextOf(Desktop)}\n{FtpSettings.TextOf(Ftp)}\n{OnlyInMenu}\n{Unknown?.Count}";
 
     /// <summary>The user has changed this entry on this device.</summary>
     public void Changed(DateTime now) => ModifiedUtc = WholeUtc = now;
@@ -853,7 +856,7 @@ public sealed class AppSettings : IVersionedFile
     /// </summary>
     public bool CheckForUpdates { get; set; } = true;
 
-    /// <summary>When a newer version was last asked about, so that it is asked at most once every six hours.</summary>
+    /// <summary>When a newer version was last asked about, so that the next question is not asked too soon.</summary>
     public DateTimeOffset? LastUpdateCheck { get; set; }
 
     /// <summary>The newest version the user has been told about.</summary>

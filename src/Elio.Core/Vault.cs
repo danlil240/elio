@@ -60,6 +60,9 @@ public sealed class Vault
             : L.T("Saved passwords are kept with the system's keyring, and the secret-tool command that reaches it is not installed. Install the libsecret-tools package (libsecret on Fedora and Arch Linux) and start Elio again."))
           + " " + L.T("Or give the vault a password of your own, with \"Set a password for the vault\" in the command palette.");
 
+    /// <summary>A note that something is not kept on this device, and after it what would change that, where something would.</summary>
+    public string WithHelp(string note) => KeyStoreHelp is string help ? note + " " + help : note;
+
     /// <summary>Whether the vault's key is behind a password of the user's own. Never prompts.</summary>
     public bool PasswordEnabled
     {

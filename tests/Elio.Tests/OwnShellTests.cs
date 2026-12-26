@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using Elio.Core;
 using Elio.UI;
 
@@ -37,6 +38,26 @@ public sealed class OwnShellTests(WindowFixture app)
         return menu.Items.OfType<MenuItem>().Select(item => ((string)item.Header!).Replace("__", "_", StringComparison.Ordinal)).ToList();
     }
 
+    // Picks a shell from "Edit" or "Delete" in that menu.
+    private static void Pick(WindowDriver window, string entry, string shell)
+    {
+        Button button = window.Find<Button>("local-shell");
+        window.Click(button, MouseButton.Right);
+        MenuItem under = button.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Header, entry));
+        window.Click(under);
+        window.Settle();
+        window.Click(under.Items.OfType<MenuItem>().Single(item => Equals(item.Header, shell)));
+        window.Settle();
+    }
+
+    private static bool InTheList(WindowDriver window, HostEntry shell) => window.All<Border>(shell.Id, window.View.HostList).Count > 0;
+
+    private static void Save(WindowDriver window)
+    {
+        window.Click(window.Find<Button>("primary", window.Dialogs));
+        window.Settle();
+    }
+
     [Fact]
     public void BesideTheShellsThatWereFound_AreThoseTheUserHasSaved()
     {
@@ -47,7 +68,10 @@ public sealed class OwnShellTests(WindowFixture app)
         var server = new HostEntry { Name = "not a shell", Kind = HostKind.Ssh, Address = "server-list.example.invalid", User = "nobody" };
         With([own, server], window =>
         {
-            string[] expected = [.. AppServices.LocalShells.Select(s => s.Name), own.Name, L.T("Add a shell of your own")];
+            string[] expected = [.. AppServices.LocalShells.Select(s => s.Name), own.Name, L.T("Add a shell of your own"), L.T("Edit"), L.T("Delete")];
+
+            // One from before there was a choice is in the list too, where it always was.
+            Assert.True(InTheList(window, own));
 
             // The arrow opens the menu, and so does the right button.
             window.Click(window.Find<Button>("other-shells"));
@@ -68,7 +92,7 @@ public sealed class OwnShellTests(WindowFixture app)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AShellOfTheUsersOwn_IsAddedFromThereAndFromThePalette(bool palette)
+    public void AShellOfTheUsersOwn_IsAddedFromThereAndFromThePalette_AndNotToTheServers(bool palette)
     {
         if (AppServices.LocalShells.Count == 0) return;
 
@@ -83,16 +107,77 @@ public sealed class OwnShellTests(WindowFixture app)
             Assert.Contains(L.T("Add a shell of your own"), WindowDriver.Texts(window.Dialogs));
             Assert.Equal((int)HostKind.Local, window.Find<ComboBox>("kind", window.Dialogs).SelectedIndex);
             Assert.Empty(window.All<TextBox>("port", window.Dialogs));
+            Assert.False(window.Find<CheckBox>("shell-in-list", window.Dialogs).IsChecked);
+            foreach (string place in new[] { "group", "tags", "notes" }) Assert.Empty(window.All<Control>(place, window.Dialogs));
             window.Type(window.Find<TextBox>("name", window.Dialogs), name);
             window.Type(window.Find<TextBox>("address", window.Dialogs), @"C:\JPSoft\TCC.exe");
-            window.Click(window.Find<Button>("primary", window.Dialogs));
-            window.Settle();
+            Save(window);
 
             HostEntry added = AppServices.Library.Hosts.Single(h => h.Name == name);
-            Assert.Equal((HostKind.Local, @"C:\JPSoft\TCC.exe"), (added.Kind, added.Address));
+            Assert.Equal((HostKind.Local, @"C:\JPSoft\TCC.exe", true), (added.Kind, added.Address, added.OnlyInMenu));
+            Assert.False(InTheList(window, added));
             window.Click(window.Find<Button>("other-shells"));
             window.Settle();
             Assert.Contains(name, Shells(window));
+        });
+    }
+
+    [Fact]
+    public void OneThatIsOnlyInTheMenu_IsChangedAndDeletedThere()
+    {
+        if (AppServices.LocalShells.Count == 0) return;
+
+        var own = new HostEntry { Name = "tcc " + Unique(), Kind = HostKind.Local, Address = "elio-no-such-program", OnlyInMenu = true };
+        With([own], window =>
+        {
+            // Not even a search finds it among the servers. The palette has everything that can be opened.
+            TextBox search = window.View.HostList.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == L.T("Search servers"));
+            Assert.False(InTheList(window, own));
+            window.Type(search, own.Name);
+            window.Settle();
+            Assert.False(InTheList(window, own));
+            search.Clear();
+            Assert.True(window.Offers(own.Name));
+
+            Pick(window, L.T("Edit"), own.Name);
+            CheckBox listed = window.Find<CheckBox>("shell-in-list", window.Dialogs);
+            Assert.False(listed.IsChecked);
+            window.Click(listed);
+            window.Settle();
+            window.Find<ComboBox>("group", window.Dialogs);
+            Save(window);
+            Assert.True(InTheList(window, own));
+
+            Pick(window, L.T("Delete"), own.Name);
+            Assert.Contains(L.T("\"{0}\" will be deleted.", own.Name), WindowDriver.Texts(window.Dialogs));
+            Save(window);
+            Assert.DoesNotContain(AppServices.Library.Hosts, h => h.Id == own.Id);
+            Assert.False(InTheList(window, own));
+        });
+    }
+
+    /// <summary>Whoever goes by way of the servers wants it to be one of them.</summary>
+    [Fact]
+    public void OneThatIsAddedAsAServer_IsInTheListToo()
+    {
+        if (AppServices.LocalShells.Count == 0) return;
+
+        string name = "bash " + Unique();
+        With([], window =>
+        {
+            window.Run(L.T("Add server"));
+            window.Settle();
+            window.Find<ComboBox>("kind", window.Dialogs).SelectedIndex = (int)HostKind.Local;
+            window.Settle();
+            Assert.True(window.Find<CheckBox>("shell-in-list", window.Dialogs).IsChecked);
+            window.Find<ComboBox>("group", window.Dialogs);
+            window.Type(window.Find<TextBox>("name", window.Dialogs), name);
+            window.Type(window.Find<TextBox>("address", window.Dialogs), "elio-no-such-program");
+            Save(window);
+
+            HostEntry added = AppServices.Library.Hosts.Single(h => h.Name == name);
+            Assert.False(added.OnlyInMenu);
+            Assert.True(InTheList(window, added));
         });
     }
 }

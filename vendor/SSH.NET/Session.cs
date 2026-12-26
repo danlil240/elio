@@ -2261,6 +2261,15 @@ namespace Renci.SshNet
         }
 
         /// <summary>
+        /// Elio: creates a channel to a Unix socket on the server.
+        /// </summary>
+        /// <returns>A channel that is not open yet.</returns>
+        internal ChannelLocalSocket CreateChannelLocalSocket()
+        {
+            return new ChannelLocalSocket(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
+        }
+
+        /// <summary>
         /// Creates a "forwarded-tcpip" SSH channel.
         /// </summary>
         /// <param name="remoteChannelNumber">The number of the remote channel.</param>

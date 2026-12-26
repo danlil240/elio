@@ -704,12 +704,14 @@ public sealed class RdpView : Control
     }
 
     /// <summary>Types what is on this device's clipboard into the desktop, for where the two clipboards are not shared.</summary>
-    public async Task PasteAsync()
+    /// <param name="confirm">Asked about the text before any of it is typed.</param>
+    public async Task PasteAsync(Func<string, Task<bool>>? confirm = null)
     {
         if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
         string? text = await clipboard.TryGetTextAsync();
+        if (string.IsNullOrEmpty(text) || (confirm is not null && !await confirm(text))) return;
         _keyboard?.Break();
-        if (_session is { } session && !string.IsNullOrEmpty(text)) TypeText(session, text.Replace("\r\n", "\n").Replace('\r', '\n'));
+        if (_session is { } session) TypeText(session, text.Replace("\r\n", "\n").Replace('\r', '\n'));
     }
 
     // Line breaks and tabs are keys to the server, everything else is text. What stands between them goes in one piece:

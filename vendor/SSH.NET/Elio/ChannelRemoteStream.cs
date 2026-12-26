@@ -7,10 +7,23 @@ using Renci.SshNet.Messages.Connection;
 
 namespace Renci.SshNet.Channels
 {
+    /// <summary>A channel the application uses as a stream.</summary>
+    internal interface IStreamedChannel : IDisposable
+    {
+        /// <summary>Gets a value indicating whether something can still be sent.</summary>
+        bool IsOpen { get; }
+
+        /// <summary>Waits for the next piece the server sent.</summary>
+        /// <returns><see langword="false"/> once the server has finished sending or the channel is gone.</returns>
+        bool TryTake(out ArraySegment<byte> data);
+
+        void SendData(byte[] data, int offset, int size);
+    }
+
     /// <summary>
     /// A channel the server opened, of a kind the library does not handle itself, kept as a queue of what arrives.
     /// </summary>
-    internal sealed class ChannelRemoteStream : ServerChannel
+    internal sealed class ChannelRemoteStream : ServerChannel, IStreamedChannel
     {
         private readonly BlockingCollection<ArraySegment<byte>> _incoming = new BlockingCollection<ArraySegment<byte>>();
 
@@ -36,8 +49,7 @@ namespace Renci.SshNet.Channels
             SendMessage(new ChannelOpenConfirmationMessage(RemoteChannelNumber, LocalWindowSize, LocalPacketSize, LocalChannelNumber));
         }
 
-        /// <summary>Waits for the next piece the server sent.</summary>
-        /// <returns><see langword="false"/> once the server has finished sending or the channel is gone.</returns>
+        /// <inheritdoc />
         public bool TryTake(out ArraySegment<byte> data)
         {
             try
@@ -114,11 +126,11 @@ namespace Renci.SshNet.Channels
     /// <summary>What the application is given for such a channel: reading takes what the server sent, writing sends to it.</summary>
     internal sealed class RemoteChannelStream : Stream
     {
-        private readonly ChannelRemoteStream _channel;
+        private readonly IStreamedChannel _channel;
         private ArraySegment<byte> _current;
         private bool _disposed;
 
-        public RemoteChannelStream(ChannelRemoteStream channel)
+        public RemoteChannelStream(IStreamedChannel channel)
         {
             _channel = channel;
         }

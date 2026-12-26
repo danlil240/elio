@@ -217,6 +217,33 @@ public sealed class PasteIntoTerminalTests(WindowFixture app) : IDisposable
         }
     });
 
+    // Files that were copied on a desktop are large, and whoever pastes them makes a copy.
+    [Fact]
+    public void FoldersOfPastedFiles_GoAfterADay()
+    {
+        string old = PastedLocally.NewFolder(), recent = PastedLocally.NewFolder();
+        try
+        {
+            foreach (string folder in (string[])[old, recent]) File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "project")).FullName, "a.txt"), "text");
+            Directory.SetCreationTimeUtc(old, DateTime.UtcNow.AddHours(-25));
+            Directory.SetCreationTimeUtc(recent, DateTime.UtcNow.AddHours(-23));
+
+            // Linux keeps the time a folder was made, and nobody can change it there.
+            bool isOld = Directory.GetCreationTimeUtc(old) < DateTime.UtcNow.AddHours(-24);
+            string next = PastedLocally.NewFolder();
+
+            Assert.Equal(PastedLocally.Folder, Path.GetDirectoryName(next));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(next));
+            Assert.Equal((!isOld, true), (Directory.Exists(old), File.Exists(Path.Combine(recent, "project", "a.txt"))));
+            Assert.True(isOld || !OperatingSystem.IsWindows());
+            if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(next));
+        }
+        finally
+        {
+            Directory.Delete(PastedLocally.Folder, recursive: true);
+        }
+    }
+
     // The rest needs a server that runs what it is sent.
 
     // The line under the terminal says where the files went.

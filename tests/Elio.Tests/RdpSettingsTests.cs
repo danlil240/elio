@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.VisualTree;
 using Elio.Core;
 using Elio.UI;
@@ -260,6 +261,63 @@ public sealed class RdpSettingsTests(WindowFixture app)
         });
     }
 
+    private static void Copy(WindowDriver window, string text)
+    {
+        Task copied = window.Window.Clipboard!.SetTextAsync(text);
+        window.Until(() => copied.IsCompleted, "the clipboard");
+    }
+
+    [Fact]
+    public void TheClipboardsText_IsTyped_FromTheTabsMenuAndFromThePalette()
+    {
+        HostEntry host = Office();
+        var computer = new RdpStandIn();
+        With(host, computer, window =>
+        {
+            RdpPane pane = Open(window, host);
+            Copy(window, "s3cret ğ 你好");
+            window.Choose(Tab(window), L.T("Type the clipboard's text"));
+            window.Until(() => computer.Open!.Typed.Count > 0, "the text to be typed");
+            window.Settle();
+            Assert.Equal(["s3cret ğ 你好"], computer.Open!.Typed);
+
+            // What is pressed next goes to the desktop as well.
+            Assert.True(pane.View.IsFocused);
+
+            computer.Open.Typed.Clear();
+            window.Run(L.T("Type the clipboard's text"));
+            window.Until(() => computer.Open.Typed.Count > 0, "the text to be typed again");
+            window.Settle();
+            Assert.Equal(["s3cret ğ 你好"], computer.Open.Typed);
+        });
+    }
+
+    [Fact]
+    public void MoreThanOneLine_IsTypedOnlyAfterAYes()
+    {
+        HostEntry host = Office();
+        var computer = new RdpStandIn();
+        With(host, computer, window =>
+        {
+            Open(window, host);
+            Copy(window, "cd /srv\r\nls");
+            window.Choose(Tab(window), L.T("Type the clipboard's text"));
+            window.Until(() => window.Dialogs.IsVisible, "the question");
+            window.Settle();
+            Assert.Contains(WindowDriver.Texts(window.Dialogs), text => text.Contains("cd /srv"));
+            window.Click(window.Find<Button>("secondary", window.Dialogs));
+            window.Settle();
+            Assert.Empty(computer.Open!.Typed);
+
+            window.Choose(Tab(window), L.T("Type the clipboard's text"));
+            window.Until(() => window.Dialogs.IsVisible, "the question again");
+            window.Settle();
+            window.Click(window.Find<Button>("primary", window.Dialogs));
+            window.Until(() => computer.Open.Typed.Count == 3, "the text to be typed");
+            Assert.Equal(["cd /srv", "key 1C", "ls"], computer.Open.Typed);
+        });
+    }
+
     [EngineFact]
     public void ATerminalsTab_OffersNoneOfThis() => app.Run(window =>
     {
@@ -271,9 +329,10 @@ public sealed class RdpSettingsTests(WindowFixture app)
         Border tab = Tab(window);
         window.Click(tab, MouseButton.Right);
         Assert.True(tab.ContextMenu!.IsOpen);
-        foreach (string of in new[] { "tab-desktop", "tab-attention" })
+        foreach (string of in new[] { "tab-desktop", "tab-attention", "tab-type" })
             Assert.False(tab.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, of)).IsVisible);
         tab.ContextMenu.Close();
+        Assert.False(window.Offers(L.T("Type the clipboard's text")));
         _ = window.View.Workspace.CloseActivePaneAsync();
         window.Settle();
     });

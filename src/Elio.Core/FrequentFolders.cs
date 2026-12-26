@@ -20,12 +20,16 @@ internal sealed class FrequentFoldersFile : IVersionedFile
     int IVersionedFile.SupportedVersion => CurrentVersion;
 
     public Dictionary<string, List<FrequentFolderEntry>> Servers { get; set; } = [];
+
+    /// <summary>The folder of this computer that was last open beside each server.</summary>
+    public Dictionary<string, string> Beside { get; set; } = [];
 }
 
 /// <summary>
 /// The folders a file list has been in, for a quick way back to the ones that matter. Each is kept with how often it was
 /// opened and when last, and told apart by server. The order is by frecency: a folder opened often counts for more, and
 /// so does one opened lately, so a folder that was a favorite last year makes way for what is used this week.
+/// Which folder of this computer was open beside a server is kept with them, for the next time.
 /// </summary>
 public sealed class FrequentFolders
 {
@@ -97,6 +101,30 @@ public sealed class FrequentFolders
                 .Select(e => e.Path)
                 .ToList();
         }
+    }
+
+    /// <summary>Notes which folder of this computer is open beside a server.</summary>
+    public void OpenBeside(string serverKey, string path)
+    {
+        string? folder = Normalize(path);
+        if (string.IsNullOrEmpty(serverKey) || folder is null) return;
+
+        lock (_gate)
+        {
+            FrequentFoldersFile data = Load();
+            if (data.Beside.GetValueOrDefault(serverKey) == folder) return;
+
+            data.Beside[serverKey] = folder;
+            _dirty = true;
+            ScheduleSave();
+        }
+    }
+
+    /// <summary>The folder of this computer that was last open beside a server. Null if there was none yet.</summary>
+    public string? LastBeside(string serverKey)
+    {
+        if (string.IsNullOrEmpty(serverKey)) return null;
+        lock (_gate) return Load().Beside.GetValueOrDefault(serverKey);
     }
 
     /// <summary>Takes a folder off the list, for one that is gone or not wanted.</summary>
@@ -208,6 +236,9 @@ public sealed class FrequentFolders
             list.RemoveAll(e => e is null || string.IsNullOrEmpty(e.Path) || !(e.Visits > 0));
             foreach (FrequentFolderEntry entry in list) entry.LastUtc = Utc(entry.LastUtc);
         }
+
+        data.Beside ??= [];
+        foreach (string key in data.Beside.Where(pair => string.IsNullOrWhiteSpace(pair.Value)).Select(pair => pair.Key).ToList()) data.Beside.Remove(key);
     }
 
     private static FrequentFoldersFile Copy(FrequentFoldersFile data) => new()
@@ -215,6 +246,7 @@ public sealed class FrequentFolders
         Servers = data.Servers.ToDictionary(
             pair => pair.Key,
             pair => pair.Value.Select(e => new FrequentFolderEntry { Path = e.Path, Visits = e.Visits, LastUtc = e.LastUtc }).ToList()),
+        Beside = new Dictionary<string, string>(data.Beside),
     };
 
     // Keeps a server's list from growing for ever, and its counts from either.

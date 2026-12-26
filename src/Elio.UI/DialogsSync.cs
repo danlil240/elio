@@ -306,6 +306,15 @@ public sealed partial class DialogHost
                 },
             };
 
+            // The key to the synced data is in the vault. Where that keeps nothing, sync has to be turned on again after
+            // each start, which looks like a fault to somebody who was not told.
+            if (!AppServices.Vault.IsAvailable)
+            {
+                TextBlock note = Paragraph(AppServices.Vault.WithHelp(L.T("There is nowhere safe to keep the key to your synced data on this device, so sync is off again when Elio closes.")));
+                note.Tag = "sync-not-kept";
+                body.Children.Insert(0, note);
+            }
+
             Button close = MakeButton(L.T("Close"), primary: false);
             close.Click += (_, _) => result.TrySetResult(true);
             return Page(ElioStyle.IconRefresh, ElioColors.Accent, L.T("Sync"), L.T("The same servers on every device you use."), body, close);

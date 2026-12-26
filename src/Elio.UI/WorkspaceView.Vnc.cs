@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Elio.Connections;
 using Elio.Core;
+using Elio.UI.Rdp;
 
 namespace Elio.UI;
 
@@ -144,7 +145,7 @@ public partial class WorkspaceView
             pane.View.Attach(session);
             pane.ShowStatus(L.T("Connecting to {0}...", host.Name), L.T("Give up"), () => _ = EndAsync());
             session.FrameChanged += Arrived;
-            if (target.Clipboard) ShareText(pane, session);
+            if (target.Clipboard) _ = new DesktopClipboard(pane, session, pane.Tunnel is SshTunnel beside ? HostBeside(pane, session, beside) : null, new ClipboardHere(pane.View));
             session.Start();
             if (pane.Tab?.Active == pane) pane.View.Focus();
             _ = WatchRdpAsync(pane, session, message => Offer(message));
@@ -289,76 +290,10 @@ public partial class WorkspaceView
         return login;
     }
 
-    // Text copied on either computer can be pasted on the other, but only while the desktop is what is being worked in.
-    // What is copied here for something else stays here. And VNC cannot show who the server is, so one in a tab that
-    // nobody looks at has no say in what is on the clipboard here.
-    private static void ShareText(RdpPane pane, VncSession session)
-    {
-        const int JustNow = 2000;
-        bool working = false, reading = false;
-        long worked = 0;
-        uint seen = 0;
-        string? last = null;
-
-        async Task OfferAsync(uint copy)
-        {
-            if (reading || TopLevel.GetTopLevel(pane.View)?.Clipboard is not { } clipboard) return;
-            reading = true;
-            try
-            {
-                string? text = (await clipboard.TryGetTextAsync())?.Replace("\r\n", "\n");
-                seen = copy;
-                if (string.IsNullOrEmpty(text) || text == last || pane.Session != session) return;
-                last = text;
-                session.SetClipboard(text);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                // Another program has the clipboard open. Windows is asked again shortly, others when the desktop is next
-                // turned to.
-            }
-            finally
-            {
-                reading = false;
-            }
-        }
-
-        async Task TakeAsync()
-        {
-            string? text = session.TakeClipboard()?.Replace("\r\n", "\n");
-            if (string.IsNullOrEmpty(text) || Environment.TickCount64 - worked > JustNow || TopLevel.GetTopLevel(pane.View)?.Clipboard is not { } clipboard) return;
-            try
-            {
-                last = text;
-                await clipboard.SetTextAsync(OperatingSystem.IsWindows() ? text.Replace("\n", "\r\n") : text);
-                if (OperatingSystem.IsWindows()) seen = GetClipboardSequenceNumber();
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                // Lost to whoever has the clipboard open; copying again on the desktop sends it again.
-            }
-        }
-
-        void Look()
-        {
-            bool before = working;
-            working = pane.View.IsFocused && TopLevel.GetTopLevel(pane.View) is { } top && top is not Window { IsActive: false };
-            if (!working) return;
-            worked = Environment.TickCount64;
-
-            // Windows says cheaply whether something was copied. Elsewhere the clipboard is read when the desktop is
-            // turned to, since until then nothing can have been copied in another program.
-            uint copy = OperatingSystem.IsWindows() ? GetClipboardSequenceNumber() : 0;
-            if (OperatingSystem.IsWindows() ? copy != seen : !before) _ = OfferAsync(copy);
-        }
-
-        session.ClipboardReceived += () => Dispatcher.UIThread.Post(() => _ = TakeAsync());
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        timer.Tick += (_, _) =>
-        {
-            if (pane.Session != session) timer.Stop();
-            else Look();
-        };
-        timer.Start();
-    }
+    // Beside the desktop itself, what goes through SSH leads to the computer it is on: to its files, and on Linux to the
+    // desktop's own clipboard.
+    private DesktopHost HostBeside(RdpPane pane, VncSession session, SshTunnel tunnel) => new(
+        cancellation => tunnel.OpenClipboardAsync(new ShownDesktop(session.Size, () => session.Pointer, (x, y) => Dispatcher.UIThread.Post(() => session.MouseMove(x, y))), cancellation),
+        tunnel.MakePasteFolderAsync,
+        async cancellation => await pane.Owner.ConnectFilesAsync(pane.Host, static (_, _) => { }, cancellation));
 }

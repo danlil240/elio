@@ -609,6 +609,7 @@ public partial class MainView : UserControl
         items.Add(new(L.T("Take a picture of this terminal"), L.T("Pane"), Workspace.TakePictureOfActive));
         items.Add(new(L.T("Command history"), L.T("Pane"), () => _ = Workspace.ShowHistoryAsync()));
         items.AddRange(WorkspaceView.ModemChoices.Select(choice => new PaletteItem(choice.Title, L.T("Pane"), () => _ = Workspace.TransferWithModemAsync(choice))));
+        if (Workspace.CanTypeClipboard) items.Add(new(L.T("Type the clipboard's text"), L.T("Pane"), () => _ = Workspace.TypeClipboardAsync()));
         items.Add(new(L.T("Server list on / off"), L.T("App"), () => Run("server-list")));
         items.Add(new(L.T("Next pane"), L.T("Pane"), () => Workspace.FocusPane(1)));
         items.Add(new(L.T("Previous pane"), L.T("Pane"), () => Workspace.FocusPane(-1)));

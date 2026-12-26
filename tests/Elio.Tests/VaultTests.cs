@@ -59,6 +59,7 @@ public sealed class VaultTests : TempDataDirectoryTest, IDisposable
 
         Assert.True(vault.IsAvailable);
         Assert.Null(vault.KeyStoreHelp);
+        Assert.Equal("None of this is kept.", vault.WithHelp("None of this is kept."));
     }
 
     [Fact]

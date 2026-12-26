@@ -444,6 +444,42 @@ public sealed class FtpWindowTests(WindowFixture app) : IDisposable
     }
 
     [Fact]
+    public void TheSideOfThisComputer_BeginsInTheFolderThatWasLastOpenBesideThatServer()
+    {
+        using var server = new FtpServer();
+        server.Put("/a.txt", "a");
+        HostEntry host = Entry(server), another = Entry(server);
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string site = Directory.CreateDirectory(Path.Combine(_folder, "site")).FullName;
+        Agreed(server);
+        With([host, another], FtpServer.Password, (window, workspace) =>
+        {
+            FilePanel Opened(HostEntry entry, string begins)
+            {
+                int tabs = workspace.Tabs.Count;
+                _ = workspace.OpenAsync(entry);
+                window.Until(() => workspace.Tabs.Count == tabs + 1, "the tab");
+                FilePanel left = UntilListed(window, "/", "a.txt").View.Local;
+                window.Until(() => left.CurrentPath == begins, $"{begins} on the left. It says: {left.StatusText}");
+                return left;
+            }
+
+            FilePanel local = Opened(host, home);
+            _ = local.NavigateAsync(site);
+            window.Until(() => local.CurrentPath == site, "the folder on the left");
+            Opened(host, site);
+            Opened(another, home);
+
+            // One that is gone for now, as on a drive that is not plugged in, is still the one to begin in when it is back.
+            Directory.Delete(site);
+            local = Opened(host, home);
+            window.Until(() => local.StatusText.StartsWith(site + ": ", StringComparison.Ordinal), "the reason");
+            Directory.CreateDirectory(site);
+            Opened(host, site);
+        });
+    }
+
+    [Fact]
     public void ItIsSplit_ClosedAndBroughtBack_AsFiles()
     {
         using var server = new FtpServer();

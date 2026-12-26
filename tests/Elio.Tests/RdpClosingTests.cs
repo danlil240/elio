@@ -69,7 +69,8 @@ public sealed class RdpClosingTests
     // The errors of tasks that failed during the work and that nobody looked at. They show when the tasks are collected.
     private static async Task<IReadOnlyList<Exception>> LeftBehindAsync(Func<Task> work)
     {
-        // What earlier tests left is not what is asked about here.
+        // What earlier tests left is not what is asked about here. Some of it comes only a moment after they have ended.
+        await Task.Delay(500);
         Collect();
 
         var left = new ConcurrentQueue<Exception>();

@@ -155,7 +155,7 @@
               <li><strong>VNC</strong>: any computer with a VNC server, such as TigerVNC or x11vnc. A server that allows only encrypted VNC logins is not supported.</li>
               <li><strong>Remote Desktop (RDP) and VNC servers</strong> can be added and connected to directly, too. VNC itself is not encrypted, so where the computer has SSH, open its desktop through that.</li>
               <li>For each Remote Desktop, choose the <strong>quality of its picture</strong>, down to what a slow connection can take, its size, its sound, its keyboard layout and whether it shares the clipboard. On a display that enlarges everything, a Windows desktop is sharp.</li>
-              <li>Copied text goes both ways. On Windows, a Windows or <code>xrdp</code> desktop can also be opened with <strong>Windows' own Remote Desktop</strong>, which takes video.</li>
+              <li>Copied text goes both ways, and so do <strong>copied files</strong> on a Linux desktop with X11 that you open over VNC through SSH. On Windows, a Windows or <code>xrdp</code> desktop can also be opened with <strong>Windows' own Remote Desktop</strong>, which takes video.</li>
               <li>On Android a finger moves the pointer, with a touchpad and a key row when you want them.</li>
             </ul>
           </div>
@@ -270,8 +270,8 @@
             <figure class="shot narrow">
               <picture>
                 <source srcset="img/own-shells-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
-                <img src="img/own-shells-dark.webp" width="800" height="800" loading="lazy" decoding="async"
-                     alt="The menu of the button for local shells: PowerShell, Windows PowerShell, Command Prompt, Git Bash and Ubuntu, then MinGW Bash and TCC, which the user has added, and Add a shell of your own.">
+                <img src="img/own-shells-dark.webp" width="800" height="880" loading="lazy" decoding="async"
+                     alt="The menu of the button for local shells: PowerShell, Windows PowerShell, Command Prompt, Git Bash and Ubuntu, then MinGW Bash and TCC, which the user has added, and below them Add a shell of your own, Edit and Delete.">
               </picture>
               <figcaption>The shells of this computer, and two of your own.</figcaption>
             </figure>
@@ -706,7 +706,7 @@
             <li><strong>Approvers:</strong> <a href="https://github.com/orgs/localtonet/people?query=role%3Aowner">the owners of the organization</a>. Each release has to be approved by one of them before it is signed.</li>
             <li><strong>Privacy policy:</strong> <a href="privacy.html">what Elio sends over the network, and when</a>.</li>
           </ul>
-          <p class="fine">Only files built by <a href="https://github.com/localtonet/elio/blob/main/.github/workflows/release.yml">the public release workflow</a> from the source in this repository are signed. The program does not transfer any information to other networked systems unless you turn a feature on, apart from the check for a new version, at most once every six hours, which can be turned off in Settings.</p>
+          <p class="fine">Only files built by <a href="https://github.com/localtonet/elio/blob/main/.github/workflows/release.yml">the public release workflow</a> from the source in this repository are signed. The program does not transfer any information to other networked systems unless you turn a feature on, apart from the check for a new version, each time it starts and every six hours while it runs, which can be turned off in Settings.</p>
         </div>
       </div>
     </section>

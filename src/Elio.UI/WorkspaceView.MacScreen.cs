@@ -271,7 +271,7 @@ public partial class WorkspaceView
     private static extern bool IsClipboardFormatAvailable(uint format);
 
     [DllImport("user32.dll")]
-    private static extern uint GetClipboardSequenceNumber();
+    internal static extern uint GetClipboardSequenceNumber();
 
     // What lies over the picture: the wait for it, or what the Mac has yet to allow.
     private void Follow(RdpPane pane, MacScreenSession session)

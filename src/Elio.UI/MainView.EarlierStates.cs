@@ -33,7 +33,7 @@ public partial class MainView
         if (!vault.IsAvailable)
         {
             string note = L.T("An earlier state has your saved passwords and keys in it, and there is nowhere safe to keep those on this device. So none are kept.");
-            await Dialogs.ShowMessageAsync(title, vault.KeyStoreHelp is string help ? note + " " + help : note);
+            await Dialogs.ShowMessageAsync(title, vault.WithHelp(note));
             return;
         }
 

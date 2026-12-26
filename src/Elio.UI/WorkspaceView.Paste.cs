@@ -26,7 +26,7 @@ public sealed partial class WorkspaceView
     }
 
     // What is asked about before it is sent. A picture or a document goes at once: pasting it was the question.
-    private const long AskAbove = 20L * 1024 * 1024;
+    internal const long AskAbove = 20L * 1024 * 1024;
 
     // Most files are there before this, and then there is no card that only flashes up.
     private static readonly TimeSpan PasteCardAfter = TimeSpan.FromMilliseconds(400);

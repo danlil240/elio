@@ -505,30 +505,50 @@ public sealed class UpdateCheckReleaseTests
     private static readonly DateTimeOffset Noon =new(2026, 11, 17, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void DueIn_NeverChecked_IsDueNow() =>
-        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(null, Noon));
+    public void DueIn_NeverChecked_IsDueNow()
+    {
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(null, Noon, justStarted: true));
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(null, Noon, justStarted: false));
+    }
 
     [Fact]
     public void DueIn_CheckedAMomentAgo_WaitsForTheRestOfTheInterval()
     {
-        TimeSpan wait = UpdateCheck.DueIn(Noon.AddHours(-1), Noon);
+        TimeSpan wait = UpdateCheck.DueIn(Noon.AddHours(-1), Noon, justStarted: false);
         Assert.True(wait > TimeSpan.Zero);
 
         // The interval is hours, not a day: a release made since is heard of the same working day.
         Assert.True(wait < TimeSpan.FromHours(6));
-        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddHours(-1), Noon.AddHours(6)));
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddHours(-1), Noon.AddHours(6), justStarted: false));
+    }
+
+    // Asked at 11, released at 11:30, started again at noon to see whether there is a new version.
+    [Fact]
+    public void DueIn_StartedAgain_DoesNotWaitForTheRestOfTheInterval() =>
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddHours(-1), Noon, justStarted: true));
+
+    // GitHub answers an address only so many times an hour, however often Elio is started.
+    [Fact]
+    public void DueIn_StartedOverAndOver_WaitsAFewMinutes()
+    {
+        TimeSpan wait = UpdateCheck.DueIn(Noon.AddSeconds(-10), Noon, justStarted: true);
+        Assert.InRange(wait, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(10));
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddSeconds(-10), Noon + wait, justStarted: true));
     }
 
     [Fact]
     public void DueIn_CheckedAWhileAgo_IsDueNow()
     {
-        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddHours(-6), Noon));
-        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddDays(-3), Noon));
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddHours(-6), Noon, justStarted: false));
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddDays(-3), Noon, justStarted: false));
     }
 
     [Fact]
-    public void DueIn_ClockSetBackSinceTheLastCheck_DoesNotPutTheCheckOff() =>
-        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddDays(5), Noon));
+    public void DueIn_ClockSetBackSinceTheLastCheck_DoesNotPutTheCheckOff()
+    {
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddDays(5), Noon, justStarted: true));
+        Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddDays(5), Noon, justStarted: false));
+    }
 
     [Fact]
     public void NoticeIsDue_AVersionNotToldAbout_IsDueAtOnce()

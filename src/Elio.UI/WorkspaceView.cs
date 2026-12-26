@@ -3167,14 +3167,38 @@ public sealed partial class WorkspaceView : UserControl
         desktopItem.Click += (_, _) => _ = tab.Active is RdpPane desktop ? EditDesktopAsync(desktop) : Task.CompletedTask;
         var attentionItem = new MenuItem { Header = L.T("Send Ctrl+Alt+Del"), Tag = "tab-attention" };
         attentionItem.Click += (_, _) => (tab.Active as RdpPane)?.View.PressSecureAttention();
-        var menu = new ContextMenu { ItemsSource = new[] { renameItem, colorItem, pinItem, desktopItem, attentionItem, beside, below, moveToWindow, reopen, closeOthers, closeItem } };
+        var typeItem = new MenuItem { Header = L.T("Type the clipboard's text"), Tag = "tab-type" };
+        typeItem.Click += (_, _) =>
+        {
+            // Brought to the front first, for it to be seen where the text goes.
+            Select(tab);
+            _ = TypeClipboardAsync();
+        };
+        var menu = new ContextMenu { ItemsSource = new[] { renameItem, colorItem, pinItem, desktopItem, attentionItem, typeItem, beside, below, moveToWindow, reopen, closeOthers, closeItem } };
         menu.Opening += (_, _) =>
         {
             desktopItem.IsVisible = tab.Active is RdpPane { HasSettings: true };
             attentionItem.IsVisible = tab.Active is RdpPane { MacScreen: false, View.IsAttached: true };
+            typeItem.IsVisible = tab.Active is RdpPane { View.IsAttached: true };
         };
         header.ContextMenu = menu;
         return header;
+    }
+
+    /// <summary>Whether a desktop is in front, for text to be typed into.</summary>
+    public bool CanTypeClipboard => _current?.Active is RdpPane { View.IsAttached: true };
+
+    /// <summary>
+    /// Types the text on this device's clipboard into the desktop in front, key by key: for a server that does not take the
+    /// clipboard over, and for places that take no paste, such as the screen where one signs in.
+    /// </summary>
+    public async Task TypeClipboardAsync()
+    {
+        if (_current?.Active is not RdpPane pane) return;
+
+        // The end of a line is Enter there, which may run or send what stands before it.
+        await pane.View.PasteAsync(text => text.AsSpan().ContainsAny('\n', '\r') ? ConfirmPasteAsync(text, 1) : Task.FromResult(true));
+        if (!AppServices.MobileLayout) pane.View.Focus();
     }
 
     /// <summary>Marks a pinned tab, where the close button would otherwise be.</summary>

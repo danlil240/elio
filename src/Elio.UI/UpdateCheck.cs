@@ -10,10 +10,10 @@ namespace Elio.UI;
 public sealed record ReleaseInfo(string Version, string? Tag, Uri Page);
 
 /// <summary>
-/// Asks GitHub, at most once every six hours, whether this fork of Elio has released a newer version, and gets it if there
-/// is one. It is the only request Elio makes that the user did not ask for, it sends nothing but the question, and it can
-/// be turned off in the settings. Whatever goes wrong, it stays quiet. What it got is put in place when Elio closes, or,
-/// on a phone, when the user agrees to it (<see cref="UpdateInstaller"/>).
+/// Asks GitHub whether this fork of Elio has released a newer version, each time Elio starts and every six hours while it
+/// runs, and gets it if there is one. It is the only request Elio makes that the user did not ask for, it sends nothing
+/// but the question, and it can be turned off in the settings. Whatever goes wrong, it stays quiet. What it got is put in
+/// place when Elio closes, or, on a phone, when the user agrees to it (<see cref="UpdateInstaller"/>).
 /// </summary>
 public static class UpdateCheck
 {
@@ -25,8 +25,13 @@ public static class UpdateCheck
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 
     // Long enough to cost GitHub nothing, short enough that a release reaches a copy that keeps running within a working
-    // day. A day was too long: a copy that had just asked, and was restarted soon after a release, heard of it a day later.
+    // day.
     private static readonly TimeSpan Pause = TimeSpan.FromHours(6);
+
+    // After a start the last question counts for much less. A copy that had asked just before a release was restarted to
+    // see whether there is one, and said nothing for hours. It still counts for a little, because GitHub answers each
+    // address only so many times an hour.
+    private static readonly TimeSpan PauseAfterStart = TimeSpan.FromMinutes(5);
 
     // The wait is cut into pieces and the clock looked at again after each one. A computer that was asleep does not count
     // the time it slept in a single long wait, which put the next question off by as long as the computer had slept.
@@ -67,6 +72,7 @@ public static class UpdateCheck
 
     private static async Task RunAsync()
     {
+        bool justStarted = true;
         while (true)
         {
             // The setting may be turned off, and on again, while Elio runs.
@@ -76,13 +82,14 @@ public static class UpdateCheck
                 continue;
             }
 
-            TimeSpan wait = DueIn(AppServices.Settings.LastUpdateCheck, DateTimeOffset.UtcNow);
+            TimeSpan wait = DueIn(AppServices.Settings.LastUpdateCheck, DateTimeOffset.UtcNow, justStarted);
             if (wait > TimeSpan.Zero)
             {
                 await Task.Delay(wait < Piece ? wait : Piece);
                 continue;
             }
 
+            justStarted = false;
             if (await CheckAsync() is not { } release) continue;
 
             bool gotNow = await GetQuietlyAsync(release);
@@ -114,9 +121,13 @@ public static class UpdateCheck
     }
 
     /// <summary>How long until the next check is due, given when the last one was made. Zero when it is due now.</summary>
+    /// <param name="justStarted">Whether Elio has not asked since it was started.</param>
     /// <remarks>A last check in the future is a clock that was set back since, and does not put the next one off.</remarks>
-    internal static TimeSpan DueIn(DateTimeOffset? last, DateTimeOffset now) =>
-        last is DateTimeOffset before && now >= before && now - before < Pause ? Pause - (now - before) : TimeSpan.Zero;
+    internal static TimeSpan DueIn(DateTimeOffset? last, DateTimeOffset now, bool justStarted)
+    {
+        TimeSpan pause = justStarted ? PauseAfterStart : Pause;
+        return last is DateTimeOffset before && now >= before && now - before < pause ? pause - (now - before) : TimeSpan.Zero;
+    }
 
     /// <summary>
     /// Whether a newer version is to be brought up now: one not told about yet at once, and the same one again a day
@@ -147,7 +158,7 @@ public static class UpdateCheck
     {
         Elio.Core.AppSettings settings = AppServices.Settings;
 
-        // Written down before asking, so that a check that fails is not tried again at every start either.
+        // Written down before asking, so that a check that fails is not made again and again either.
         settings.LastUpdateCheck = DateTimeOffset.UtcNow;
         AppServices.SaveSettings();
 

@@ -179,9 +179,9 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 
 **Local shells.** Found automatically and opened from the terminal button above the server list; the arrow beside it lists them all. While there is no server or device yet, they are also listed under **This computer** in the sidebar. They are PowerShell, Command Prompt, WSL distributions, Git Bash, Cygwin, MSYS2 and Cmder on Windows; your login shell and the ones in `/etc/shells` elsewhere.
 
-**Shells of your own.** For any other shell, such as TCC or MinGW's Bash, or one of the above with options of its own, choose **Add a shell of your own** under that arrow or in the palette. Give it a name, the command with its arguments, and if you like a starting folder and environment variables. It is in the arrow's menu from then on, and among your servers as one of type **Local shell**, where it can be put into a group, edited and copied like the rest.
+**Shells of your own.** For any other shell, such as TCC or MinGW's Bash, or one of the above with options of its own, choose **Add a shell of your own** under that arrow or in the palette. Give it a name, the command with its arguments, and if you like a starting folder and environment variables. It is in the arrow's menu from then on, and **Edit** and **Delete** in that menu change it or take it away. Tick **Show it in the server list too** to have it among your servers as well, where it can be put into a group and copied like the rest.
 
-<img src="docs/screenshots/own-shells-dark.webp" alt="The menu under the arrow beside the terminal button: the shells found on the computer, below them MinGW Bash and TCC, which the user has added, and at the end Add a shell of your own" width="400">
+<img src="docs/screenshots/own-shells-dark.webp" alt="The menu under the arrow beside the terminal button: the shells found on the computer, below them MinGW Bash and TCC, which the user has added, and at the end Add a shell of your own, Edit and Delete" width="400">
 
 **Docker containers.** **Docker containers** in the palette lists the containers running on this computer and opens a shell in the one you pick.
 
@@ -213,7 +213,7 @@ A computer's desktop opens in a pane, next to your terminals: split it, keep it 
 - **The login** is that of the computer itself, asked for the first time and kept in the vault. **Open remote desktop as…** shows it again, with the port, to sign in as someone else.
 - **Clipboard and sound** go along: text copied on one computer is pasted on the other. Either can be turned off.
 - **Windows' own client.** On Windows, **Open with Windows Remote Desktop** builds the same way through SSH and hands the picture to Windows' Remote Desktop, in a window of its own. Elio's own view does not take video yet, so use this where much moves on the screen. Closing the pane in Elio ends the connection.
-- **On Linux**, install xrdp and start it (`sudo systemctl enable --now xrdp`; on Fedora, RHEL and their relatives also install `xrdp-selinux`). Since Elio comes through SSH, xrdp can listen on the computer alone: `port=tcp://127.0.0.1:3389` in `/etc/xrdp/xrdp.ini`. The screen sharing built into GNOME and KDE is not supported.
+- **On Linux**, install xrdp and start it (`sudo systemctl enable --now xrdp`; on Fedora, RHEL and their relatives also install `xrdp-selinux`). Since Elio comes through SSH, xrdp can listen on the computer alone: `port=tcp://127.0.0.1:3389` in `/etc/xrdp/xrdp.ini`. xrdp starts a desktop of its own; for the one that is open on the computer's screen, see [below](#a-linux-computers-own-screen). The screen sharing built into GNOME and KDE is not supported.
 
 **Remote Desktop servers.** A server of type **RDP** is one Elio connects to directly: Network Level Authentication, the server's certificate remembered on first use, a desktop that follows the size of the pane, and on Windows a folder of yours the remote desktop can see.
 
@@ -228,15 +228,59 @@ A computer's desktop opens in a pane, next to your terminals: split it, keep it 
 
 **Ctrl+Alt+Del** never reaches a program, because this computer keeps it for itself. **Send Ctrl+Alt+Del** in the right-click menu of the tab sends it, and so does `Ctrl+Alt+End`, as in Windows' own Remote Desktop.
 
+**Type the clipboard's text**, in the same menu and in the palette, types what you copied on this computer into the desktop key by key. It is for places that take no paste, such as the screen where you sign in, and for VNC servers that do not pass the clipboard on. Elio asks first if the text has more than one line, because every line break is `Enter` there.
+
 <img src="docs/screenshots/desktop-settings-dark.webp" alt="Picture, sound and keyboard for the server office-pc: quality of the picture, size of the desktop, size of letters and windows, sound, keyboard layout, and a box for copying and pasting" width="420">
 
-**VNC servers.** A server of type **VNC** is one Elio connects to directly, with the server's VNC password. VNC itself is not encrypted: whoever is on the network in between can see the desktop and read what you type. The password is not sent as it is, but someone listening can try to guess it, most servers use only its first eight characters, and nothing proves that the right server is answering. So where the computer has SSH, open its VNC desktop through that. Elio asks before it opens a server that wants no password. Text is copied both ways, and there is no sound. Servers that allow only encrypted VNC logins (VeNCrypt, TLS) are not supported.
+**VNC servers.** A server of type **VNC** is one Elio connects to directly, with the server's VNC password. VNC itself is not encrypted: whoever is on the network in between can see the desktop and read what you type. The password is not sent as it is, but someone listening can try to guess it, most servers use only its first eight characters, and nothing proves that the right server is answering. So where the computer has SSH, open its VNC desktop through that. Elio asks before it opens a server that wants no password. Text is copied both ways, files only as described below, and there is no sound. Servers that allow only encrypted VNC logins (VeNCrypt, TLS) are not supported.
 
 ![An Xfce desktop over VNC in an Elio pane, above a terminal on the same computer](docs/screenshots/desktop-vnc-dark.webp)
+
+**Copying files over VNC.** VNC itself carries only text. On a Linux desktop with X11 that you open through SSH, with the login of the user whose desktop it is, Elio uses the desktop's own clipboard instead, and files and folders can be copied both ways. Nothing has to be installed there.
+
+- **To the desktop**: copy files on your computer and paste them there with `Ctrl+V` or from a menu. They are sent when you paste them.
+- **To your computer**: copy files on the desktop, and Elio brings them here so that they can be pasted. It asks first when they are larger than 20 MB. On a phone they stay where they are.
+- **Text** keeps every letter this way. x11vnc, for one, knows only those of Western Europe.
+
+![Files being pasted into the file manager of a Linux desktop: a note in the corner of the desktop says how much of them is there](docs/screenshots/desktop-files-dark.webp)
 
 **A Mac's screen.** Elio sends a small helper to the Mac over SSH and starts it in the session on the Mac's screen; there is nothing to install by hand. The picture comes as H.264 video, the helper listens on the Mac alone behind a one-time token, and it ends with the connection. The first time, turn on **Elio Desktop Host** on the Mac under System Settings > Privacy & Security, both for Screen & System Audio Recording and for Accessibility. Alt is Command and the Windows key is Option. Text is copied both ways; files copied on your computer are sent when you paste them with Command+V (Alt+V), and files dropped on the pane go to the Mac's desktop. A Mac's screen can be opened from Elio on Windows and Android, so far.
 
 Elio connects over TCP. On a slow or distant line the picture lags, and the line's upload speed at the other end counts for the most.
+
+#### A Linux computer's own screen
+
+To go on with the programs you left open at a Linux computer, use x11vnc: it shows the desktop that is on the screen there. It works with X11 and not with Wayland; `echo $XDG_SESSION_TYPE` in a terminal on that desktop says which one it is. These are the steps for Debian, Ubuntu and Linux Mint.
+
+1. Install x11vnc and give it a password. VNC uses the first eight characters.
+
+   ```bash
+   sudo apt install x11vnc
+   sudo x11vnc -storepasswd /etc/x11vnc.pass
+   sudo chmod 600 /etc/x11vnc.pass
+   ```
+
+2. Have it start with the computer. Save this as `/etc/systemd/system/x11vnc.service`:
+
+   ```ini
+   [Unit]
+   Description=x11vnc for the desktop on the screen
+   After=display-manager.service
+
+   [Service]
+   ExecStart=/usr/bin/x11vnc -display :0 -auth guess -localhost -rfbport 5900 -rfbauth /etc/x11vnc.pass -forever -shared
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=graphical.target
+   ```
+
+   and run `sudo systemctl enable --now x11vnc`. With `-localhost` nothing on the network can reach it, only what comes in through SSH. `-shared` lets a second device open the desktop while the first still shows it.
+
+3. In Elio, right-click the server, choose **Open VNC desktop…** and enter that password and port 5900.
+
+If it does not connect, run `ps -C Xorg -o args` there. It shows the number of the display, such as `:0`, and after `-auth` the file to write in place of `guess`. The screen at the computer shows what you do and is not locked when you leave, so lock it yourself.
 
 ### Servers
 
@@ -259,7 +303,7 @@ Elio connects over TCP. On a slow or distant line the picture lags, and the line
 - **Export servers as an OpenSSH config file** writes the SSH servers as `Host` blocks, with what their groups give them filled in, so `ssh`, `scp`, `git` and editors reach them by the same names. Add `Include` with the file's path to `~/.ssh/config` to use it. Nothing from the vault goes into it: a server that logs in with an identity's key gets a comment saying so.
 - **Host key pinning.** A server's key is shown on first connection, and a changed key stops the connection before any credential is sent.
 - **Host certificates.** If the host keys of your servers are signed by a certificate authority, add it under **Certificate authorities** in the palette: paste the `@cert-authority` line as OpenSSH's `known_hosts` has it. A server that matches its host patterns and shows a valid certificate is then trusted without a question. Where a certificate does not count, because it has expired for example, Elio asks about the server's own key as usual and says why. A pattern without a port is for port 22 only, and `@revoked` lines are not supported. An authority is trusted on the device where you added it: sync, backups and exported files leave the list out.
-- **The vault.** Passwords and passphrases live in an encrypted vault whose key is held by the operating system. On Windows it can also be put behind Windows Hello (**Ask for Windows Hello before saved passwords are used**). On Linux the key is kept by the desktop's keyring (GNOME Keyring, KWallet, KeePassXC), reached through `secret-tool`: the `libsecret-tools` package, which the `.deb` recommends, or `libsecret` on Fedora and Arch Linux. Without it a password is remembered only until Elio closes, and Elio says what is missing where it asks for one.
+- **The vault.** Passwords and passphrases live in an encrypted vault whose key is held by the operating system. On Windows it can also be put behind Windows Hello (**Ask for Windows Hello before saved passwords are used**). On Linux the key is kept by the desktop's keyring (GNOME Keyring, KWallet, KeePassXC), reached through `secret-tool`: the `libsecret-tools` package, which the `.deb` recommends, or `libsecret` on Fedora and Arch Linux. Without it passwords and sync are remembered only until Elio closes, and Elio says what is missing when you type a password or turn on sync.
 - **A password for the vault.** **Set a password for the vault** in the palette locks the vault with a password of your own, of at least eight characters, in place of the system keeping its key. Elio then asks for it each time it starts, and until it is typed nothing the vault holds is used: a server asks for its password as if none were saved. On a Linux system without a keyring it is also what lets the vault keep anything at all. On Windows the vault goes on opening only for your account on that computer, even with the right password. **Open the vault with this password on other computers too** changes that, for an Elio on a USB drive or a copy of its folder. Whoever gets hold of the files can then try passwords on them, so choose a long one. On Linux and macOS a password always opens the vault wherever it is taken. **Change the vault's password** and **Remove the vault's password** are in the palette too. Nobody can recover the password: without it, **Start an empty vault** begins again, and sync, where it carries your passwords, brings them back. It takes the place of Windows Hello rather than joining it, so one is turned off before the other is turned on. An AI tool that starts Elio itself (`elio --mcp`) has no window to ask in, and reaches no server while the vault has a password; tools that reach Elio while it is open work once you have unlocked it.
 - **A backup of everything.** **Back up everything to a file** in the palette writes what sync would carry into one file: your servers, groups, snippets, identities, workspaces and the keys your servers are known by, together with the passwords and keys the vault keeps for them, locked with a password you choose (at least ten characters). **Restore from a backup file** adds what such a file holds to what is here: nothing is removed, where both have the same item the one changed last is kept, and a server's key that is already known here is never replaced. Nothing opens the file without its password, and Elio cannot recover it. What belongs to one device stays out of the file: settings and the tokens of cloud accounts.
 - **Going back to an earlier state.** Elio keeps the state of your servers, groups, snippets, identities, workspaces and saved passwords and keys as it changes: up to thirty from the last day, and the last one of each day for a month. After a mistake, **Go back to an earlier state…** in the palette lists them with what each would bring back, take away and change, and asks before it does anything. What is there at that moment is kept too, so going back can itself be undone, and with sync on your other devices follow. Trusted host keys and settings stay as they are. An earlier state has everything about a server in it, the boxes that let AI tools use it included, and the passwords you have removed since: **Forget the earlier states** in the palette removes them all, and a box in Settings turns the feature off.
@@ -307,7 +351,7 @@ Elio connects over TCP. On a slow or distant line the picture lags, and the line
 - **Speed limit.** The button above the transfer list sets a limit in KB a second for downloads and for uploads, shared by all transfers going that way in every file tab and kept for next time. A copy between two servers counts as both, and goes by the lower one.
 - **Compare and synchronise.** The compare button over each list (or **Compare folders** in the palette) marks, for the two folders shown, what is only on one side, newer on one side, or differs, with or without the folders below. **Synchronise…** then shows what would be copied in the direction you choose, left to right, right to left or both ways with the newer file winning, with the number of files and their size, and copies nothing until you say so. Copies go through the transfer queue with its safe replace, and nothing is ever deleted.
 - **Rename several.** With more than one file chosen, **Rename several...** (`F2`) offers find and replace (regular expressions included), numbering with a pattern, upper and lower case, and text added before or after the name, and shows what each file would be called before anything is renamed. Names that clash, with each other or with something already there, are pointed out and block the rename; swaps and chains are carried out safely.
-- **Folders you go to often.** The pin button lists the folders you open most, kept apart for this computer and for each server, with recent ones counting for more.
+- **Folders you go to often.** The pin button lists the folders you open most, kept apart for this computer and for each server, with recent ones counting for more. The side of this computer begins in the folder it was last in beside that server.
 - **Search inside files.** The last button of the search bar looks for words inside the files below the folder, with `Enter`: on a server by running `grep` (or `rg` if it has it), on this computer by reading the files itself. The results show the line that matched, and `Enter` on one goes to the file. It needs a server that can be given commands.
 - **Archives.** **Extract here**, **Extract to a new folder** and **Compress...** on a server use `tar`, `unzip` and `zip` there; on this computer Elio makes `.zip`, `.tar` and `.tar.gz` and opens those and `.gz` itself, and never follows a link or a path that leads out of the folder it unpacks into. A zip or a .gz is never unpacked over a file that is there.
 - **Zmodem** (`sz` and `rz`) straight in the terminal.
@@ -510,7 +554,7 @@ A few keys belong to the terminal itself: the right arrow accepts a suggestion a
 - A program in a terminal, also one on a server, can put text on this device's clipboard while that terminal is on screen, and the line under the terminal says so. It can never read what is there. **Let programs in a terminal, such as vim or tmux on a server, copy to this device's clipboard** in Settings turns it off.
 - What you paste into an SSH terminal as a file goes into a folder that is made for it with a random name, and that only the user you logged in as can open.
 - On a phone, Elio can be locked behind the device's fingerprint, face or passcode.
-- No telemetry. The only request Elio makes that you did not ask for is for its own updates: at most once every six hours it asks GitHub for the latest release of this fork and downloads it if it is newer. Nothing about you or your servers is sent, though GitHub sees your network address as it does with any request. **Get new versions of Elio automatically from its GitHub page** in Settings turns it off. `NoOutsideServersTests` fails when the address (URL) of any other outside server is written into the code.
+- No telemetry. The only request Elio makes that you did not ask for is for its own updates: each time it starts, and every six hours while it runs, it asks GitHub for the latest release of this fork and downloads it if it is newer. Nothing about you or your servers is sent, though GitHub sees your network address as it does with any request. **Get new versions of Elio automatically from its GitHub page** in Settings turns it off. `NoOutsideServersTests` fails when the address (URL) of any other outside server is written into the code.
 - **Updates.** Each release carries a manifest (`update.json`) with its version and the SHA-256 of every file, signed with ECDSA (P-256) by this fork's release key. Elio checks the signature against the public key built into it ([`update-keys.txt`](src/Elio.Core/update-keys.txt)), the manifest against the version it was told about, and the file against the manifest. On a computer the new version is put in place when Elio closes, and **Update and restart** does it at once, after asking about open connections. On Android you press **Install** and Android asks once more; it also refuses a package signed with another key. A phone does not download by itself over a metered network. A copy that a package manager installed, or an AppImage, only says that there is a newer version.
 - Passwords and keys are never written to logs.
 - When Elio closes because of an error, a report is written to its logs folder on your computer and you are told at the next start. An error that did not close it is written there too. Neither is ever sent anywhere.

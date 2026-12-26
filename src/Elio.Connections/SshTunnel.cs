@@ -100,6 +100,43 @@ public sealed class SshTunnel : IDisposable
         }
     }
 
+    /// <summary>
+    /// The clipboard of the desktop that the VNC server at the other end shows, for more than the text VNC itself can
+    /// carry. Null where that is not to be had: only a desktop with X11 has one that can be reached, and only for the user
+    /// whose desktop it is.
+    /// </summary>
+    /// <param name="shown">The desktop that the tunnel leads to.</param>
+    public async Task<XClipboard?> OpenClipboardAsync(ShownDesktop shown, CancellationToken cancellation)
+    {
+        try
+        {
+            return await XDisplays.OpenClipboardAsync(_chain.Last, (int)_forward.Port, shown, cancellation).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+        {
+            // The server runs no commands, or the connection is gone, and then the desktop is too.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Makes an empty folder on the server for files that are pasted there, which nobody but the user can look into.
+    /// Whoever pastes a file makes a copy of it, so the folders of earlier days are taken away.
+    /// </summary>
+    /// <returns>Its path, or null when none can be made.</returns>
+    public async Task<string?> MakePasteFolderAsync(CancellationToken cancellation)
+    {
+        // Not /tmp, which is in the memory on many computers. It holds no single quote, so it can be wrapped in them for
+        // any login shell. What is taken away has exactly the names that mktemp gives, so a folder of the user's own stays,
+        // and the slashes at the end have find look into a place that is only a link.
+        const string Make =
+            "umask 077; find /var/tmp/ \"$HOME/.cache/\" \"$HOME/\" -maxdepth 1 -type d -name \"elio-paste-????????\" -user \"$(id -u)\" -mtime +0 -exec rm -rf {} + 2>/dev/null; " +
+            "for d in /var/tmp \"$HOME/.cache\" \"$HOME\"; do f=$(mktemp -d \"$d/elio-paste-XXXXXXXX\" 2>/dev/null) && echo \"folder $f\" && break; done";
+        using SshCommand command = _chain.Last.CreateCommand("sh -c '" + Make + "'");
+        await command.ExecuteAsync(cancellation).ConfigureAwait(false);
+        return command.Result.Split('\n').LastOrDefault(line => line.StartsWith("folder /", StringComparison.Ordinal))?["folder ".Length..].TrimEnd();
+    }
+
     // An error in here is what has the library close a connection again before the server hears of it.
     private void LetIn(object? sender, PortForwardEventArgs from)
     {

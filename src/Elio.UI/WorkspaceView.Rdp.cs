@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Elio.Connections;
 using Elio.Core;
 using Elio.UI.Rdp;
@@ -14,6 +15,12 @@ public sealed class RdpPane : ContentPane
     private readonly Button _action = new() { Padding = new Avalonia.Thickness(14, 5), CornerRadius = new Avalonia.CornerRadius(ElioStyle.ControlRadius), HorizontalAlignment = HorizontalAlignment.Center, Background = ElioColors.Accent, Foreground = ElioColors.AccentText, Classes = { "primary" }, Tag = "pane-action" };
     private readonly TextBlock _statusText = new() { Foreground = ElioColors.Text, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, LineHeight = 19, TextAlignment = TextAlignment.Center };
     private readonly Border _status;
+    private readonly TextBlock _noteText = new() { Foreground = ElioColors.Text, FontSize = 12, LineHeight = 17, TextWrapping = TextWrapping.Wrap };
+    private readonly Button _noteAction, _noteClose;
+    private readonly Border _note;
+    private object? _noteOwner;
+    private Action? _onNote, _onNoteClose;
+    private IDisposable? _noteEnds;
     private readonly Grid _header;
     private readonly Grid _layout;
     private Action? _onAction;
@@ -97,7 +104,38 @@ public sealed class RdpPane : ContentPane
         };
         Grid.SetColumn(CloseButton, 1);
 
-        var desktop = new Grid { Children = { View, _status } };
+        // Clicked on, its buttons leave the keys with the desktop.
+        _noteAction = new Button { Padding = new Avalonia.Thickness(10, 3), CornerRadius = new Avalonia.CornerRadius(ElioStyle.ControlRadius), Focusable = false, HorizontalAlignment = HorizontalAlignment.Left, Tag = "note-action" };
+        _noteAction.Click += (_, _) =>
+        {
+            Action? act = _onNote;
+            _onNoteClose = null;
+            HideNote(_noteOwner);
+            act?.Invoke();
+        };
+        _noteClose = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconClose, ElioColors.TextMuted, 10, 2), L.T("Close"), 22);
+        _noteClose.Focusable = false;
+        _noteClose.VerticalAlignment = VerticalAlignment.Top;
+        _noteClose.Tag = "note-close";
+        _noteClose.Click += (_, _) => HideNote(_noteOwner);
+        Grid.SetColumn(_noteClose, 1);
+        _note = new Border
+        {
+            Background = ElioColors.Elevated,
+            BorderBrush = ElioColors.Border,
+            BorderThickness = new Avalonia.Thickness(1),
+            CornerRadius = new Avalonia.CornerRadius(10),
+            BoxShadow = ElioStyle.PopoverShadow,
+            Padding = new Avalonia.Thickness(14, 10, 10, 10),
+            Margin = new Avalonia.Thickness(14),
+            MaxWidth = 360,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsVisible = false,
+            Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { new StackPanel { Spacing = 8, Children = { _noteText, _noteAction } }, _noteClose } },
+        };
+
+        var desktop = new Grid { Children = { View, _note, _status } };
         Grid.SetRow(desktop, 1);
         var layout = _layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), Children = { _header, desktop } };
         if (AppServices.MobileLayout)
@@ -133,6 +171,40 @@ public sealed class RdpPane : ContentPane
     }
 
     internal void HideStatus() => _status.IsVisible = false;
+
+    /// <summary>
+    /// Says something in a corner of the desktop. A line beside it would take room away, and a desktop that goes by the
+    /// size of the pane would change its own each time.
+    /// </summary>
+    /// <param name="owner">Whose note it is. Nobody else takes it away.</param>
+    /// <param name="time">How long it stays, with a button to close it before. Null for as long as its owner lets it.</param>
+    /// <param name="onClose">Called when it goes, or another one comes, without its other button having been pressed.</param>
+    internal void ShowNote(object owner, string text, TimeSpan? time, string? action = null, Action? onAction = null, Action? onClose = null)
+    {
+        _noteEnds?.Dispose();
+        Action? before = _onNoteClose;
+        (_noteOwner, _onNote, _onNoteClose) = (owner, onAction, onClose);
+        _noteText.Text = text;
+        _noteAction.Content = action;
+        _noteAction.IsVisible = action is not null;
+        _noteClose.IsVisible = time is not null;
+        _note.IsVisible = true;
+        _noteEnds = time is { } shown ? DispatcherTimer.RunOnce(() => HideNote(owner), shown) : null;
+        before?.Invoke();
+    }
+
+    internal void HideNote(object? owner)
+    {
+        if (owner is null || _noteOwner != owner) return;
+        _noteEnds?.Dispose();
+        Action? closed = _onNoteClose;
+        (_noteOwner, _onNote, _onNoteClose) = (null, null, null);
+        _note.IsVisible = false;
+        closed?.Invoke();
+    }
+
+    /// <summary>What the note in the corner says, if there is one.</summary>
+    internal string? NoteMessage => _note.IsVisible ? _noteText.Text : null;
 
     internal override void FocusContent() => View.Focus();
 

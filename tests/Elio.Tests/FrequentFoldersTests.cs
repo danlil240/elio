@@ -324,7 +324,8 @@ public sealed class FrequentFoldersTests : TempDataDirectoryTest
                   null
                 ],
                 "empty": null
-              }
+              },
+              "Beside": { "srv": null, "other": "/good" }
             }
             """);
 
@@ -332,6 +333,8 @@ public sealed class FrequentFoldersTests : TempDataDirectoryTest
 
         Assert.Equal(["/good"], folders.Top("srv", 5, Now));
         Assert.Empty(folders.Top("empty", 5, Now));
+        Assert.Null(folders.LastBeside("srv"));
+        Assert.Equal("/good", folders.LastBeside("other"));
     }
 
     [Fact]
@@ -359,6 +362,27 @@ public sealed class FrequentFoldersTests : TempDataDirectoryTest
         folders.Flush();
 
         Assert.Equal(["/a"], folders.Top("srv", 5, Now));
+    }
+
+    [Fact]
+    public void LastBeside_IsTheNewestOfEachServer_AndIsThereAfterARestart()
+    {
+        var folders = new FrequentFolders(File);
+        Assert.Null(folders.LastBeside("srv"));
+
+        folders.OpenBeside("srv", "/home/me/site");
+        folders.OpenBeside("other", "/home/me/mail");
+        folders.OpenBeside("srv", "/home/me/shop/");
+
+        // The list of drives on Windows has no path, and is no folder to begin in.
+        folders.OpenBeside("srv", string.Empty);
+        folders.Flush();
+
+        var again = new FrequentFolders(File);
+        Assert.Equal("/home/me/shop", again.LastBeside("srv"));
+        Assert.Equal("/home/me/mail", again.LastBeside("other"));
+        Assert.Null(again.LastBeside("third"));
+        Assert.Empty(again.Top("srv", 5));
     }
 
     [Fact]
