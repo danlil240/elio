@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.202] - 2026-12-27
+
 ### Changed
 
 - Text of several lines is pasted at once, without a warning first, and so is what **Type the clipboard's text** types into a desktop. A shell that does not tell pasted text from typed text runs each line as it arrives. With broadcast input on, a paste goes into every pane without a question too.
