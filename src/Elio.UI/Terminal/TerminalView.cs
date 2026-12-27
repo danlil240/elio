@@ -566,9 +566,6 @@ public sealed class TerminalView : Control
     /// </summary>
     public Func<string, string?> QuotePath { get; set; } = ShellQuote.Posix;
 
-    /// <summary>Asked before pasting text into more than one terminal.</summary>
-    public Func<string, Task<bool>>? ConfirmPaste { get; set; }
-
     /// <summary>
     /// Takes files that were pasted or dropped here. The programs in a terminal can be on another computer, where the path a
     /// file has on this one leads nowhere. Without it that path is entered.
@@ -1326,7 +1323,7 @@ public sealed class TerminalView : Control
         switch (await ReadClipboardAsync(clipboard))
         {
             case string text:
-                await PasteTextAsync(text);
+                PasteText(text);
                 break;
             case IStorageItem[] files:
                 await PasteFilesAsync(files);
@@ -1364,12 +1361,11 @@ public sealed class TerminalView : Control
         }
     }
 
-    public async Task PasteTextAsync(string text)
+    /// <summary>Pastes text into every terminal typing currently reaches.</summary>
+    public void PasteText(string text)
     {
         if (_session is null) return;
 
-        bool reachesOthers = InputTargets?.Invoke().Skip(1).Any() == true;
-        if (reachesOthers && ConfirmPaste is not null && !await ConfirmPaste(text)) return;
         RestartBlink();
         TrackPaste(text);
         ForEachTarget(session => session.Paste(text));
@@ -1595,7 +1591,7 @@ public sealed class TerminalView : Control
         if (_session is null) return;
 
         if (text == "\n") Tap(TerminalKey.Enter, TerminalMods.None);
-        else if (text.Contains('\n')) _ = PasteTextAsync(text);
+        else if (text.Contains('\n')) PasteText(text);
         else EnterText(text);
     }
 
