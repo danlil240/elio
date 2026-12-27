@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Elio.Core;
 using Elio.UI;
 
@@ -39,4 +40,42 @@ public sealed class CrashLogTests : TempDataDirectoryTest
         Assert.Equal(10, Directory.GetFiles(ElioPaths.LogDirectory, "error-*.log").Length);
         Assert.Equal(crash, CrashLog.TakeUnseen());
     }
+}
+
+/// <summary>
+/// The window's tests leave errors behind that nobody waited for, such as a read that ends with its connection. They
+/// come to light whenever memory is cleared up, which can be during any later test, and must not be written into its folder.
+/// </summary>
+[Collection(WindowCollection.Name)]
+public sealed class CrashLogInTestsTests(WindowFixture app) : TempDataDirectoryTest
+{
+    [Fact]
+    public void WhatATestLeavesBehind_IsNotWrittenIntoTheFolderOfALaterOne()
+    {
+        app.Run(_ => { });
+
+        bool seen = false;
+        void Note(object? sender, UnobservedTaskExceptionEventArgs e) => seen |= e.Exception.InnerException is IOException { Message: "left behind" };
+        TaskScheduler.UnobservedTaskException += Note;
+        try
+        {
+            LeaveBehind();
+            for (int round = 0; round < 100 && !seen; round++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Note;
+        }
+
+        Assert.True(seen, "The error did not come to light.");
+        Assert.False(Directory.Exists(ElioPaths.LogDirectory));
+    }
+
+    // In a method of its own, so that nothing holds on to the task when memory is cleared up.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LeaveBehind() => _ = Task.FromException(new IOException("left behind"));
 }

@@ -21,7 +21,7 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
-        CrashLog.Install();
+        ReportErrors();
 
         // A phone has no monospaced font that can be asked for by name, and code in the editor needs one. See ElioStyle.CodeFont.
         FontManager.Current.AddFontCollection(new EmbeddedFontCollection(new Uri("fonts:ElioMono"), new Uri("avares://Elio.UI/Fonts")));
@@ -34,6 +34,9 @@ public partial class App : Application
         Elio.Core.L.Use(AppServices.Settings.Language);
         if (OperatingSystem.IsMacOS()) Avalonia.Controls.NativeMenu.SetMenu(this, MacAppMenu.Create());
     }
+
+    /// <summary>Has errors that nothing else caught written down, for as long as the program runs.</summary>
+    protected virtual void ReportErrors() => CrashLog.Install();
 
     /// <summary>
     /// On a phone a menu opens under a finger that is still on the glass. Avalonia takes it away again as soon as that
