@@ -22,6 +22,11 @@ namespace Elio.Tests;
 /// </remarks>
 internal sealed class WindowTestApp : App
 {
+    // The reports would go on after the tests of the window, into the data folder of whichever test runs by then.
+    protected override void ReportErrors()
+    {
+    }
+
     public override void OnFrameworkInitializationCompleted()
     {
     }
