@@ -1802,11 +1802,7 @@ public sealed partial class WorkspaceView : UserControl
     /// <summary>Shows a tab that came from another window.</summary>
     public void Adopt(WorkspaceTab tab)
     {
-        foreach (ContentPane pane in tab.AllPanes)
-        {
-            pane.Owner = this;
-            if (pane is TerminalPane terminal) ConfigurePaste(terminal);
-        }
+        foreach (ContentPane pane in tab.AllPanes) pane.Owner = this;
 
         _tabs.Add(tab);
         Select(tab);
@@ -2193,7 +2189,6 @@ public sealed partial class WorkspaceView : UserControl
         if (host.Kind == HostKind.Local) pane.View.Commands = AppServices.LocalCommands;
         pane.View.InputTargets = () => InputTargetsFor(pane);
         pane.View.ZmodemHost = new PaneZmodemHost(pane);
-        ConfigurePaste(pane);
         ConfigurePastedFiles(pane);
         AcceptServers(pane);
         AddCloseButton(pane);
@@ -2559,16 +2554,6 @@ public sealed partial class WorkspaceView : UserControl
         item.Click += (_, _) => action();
         return item;
     }
-
-    private void ConfigurePaste(TerminalPane pane) => pane.View.ConfirmPaste = text => ConfirmPasteAsync(text, InputTargetsFor(pane).Count());
-
-    /// <summary>Asks whether text that can be taken for typed commands is to be pasted.</summary>
-    /// <param name="targets">How many terminals it goes to.</param>
-    internal Task<bool> ConfirmPasteAsync(string text, int targets) => _dialogs.ConfirmAsync(
-        targets > 1 ? L.T("Pasting into {0} panes", targets) : L.T("Multi-line paste"),
-        L.T("The pasted text may run immediately:\n\n{0}", text.Length <= 300 ? text : text[..300] + "…"),
-        L.T("Paste"),
-        danger: true);
 
     private async Task ReconnectAsync(TerminalPane pane)
     {
@@ -3196,8 +3181,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (_current?.Active is not RdpPane pane) return;
 
-        // The end of a line is Enter there, which may run or send what stands before it.
-        await pane.View.PasteAsync(text => text.AsSpan().ContainsAny('\n', '\r') ? ConfirmPasteAsync(text, 1) : Task.FromResult(true));
+        await pane.View.PasteAsync();
         if (!AppServices.MobileLayout) pane.View.Focus();
     }
 

@@ -60,6 +60,9 @@ internal sealed class XStandIn : IDisposable
 
     public bool SaysWhatIsCopied { get; init; } = true;
 
+    /// <summary>How long it takes to get to being asked to say what is copied, as a server that is busy.</summary>
+    public TimeSpan Busy { get; init; }
+
     /// <summary>It is an Xwayland that says so.</summary>
     public bool IsXwayland { get; init; }
 
@@ -224,6 +227,7 @@ internal sealed class XStandIn : IDisposable
                 }
 
                 byte[] rest = Read((int)(words - before) * 4);
+                if (Busy > TimeSpan.Zero && head[0] == Fixes && head[1] == 2) Thread.Sleep(Busy);
                 lock (_gate)
                 {
                     _count++;

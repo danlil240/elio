@@ -703,10 +703,6 @@ internal static unsafe partial class Ghostty
     [LibraryImport(Library, EntryPoint = "ghostty_free")]
     public static partial void Free(nint allocator, byte* pointer, nuint length);
 
-    [LibraryImport(Library, EntryPoint = "ghostty_paste_is_safe")]
-    [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool PasteIsSafe(byte* data, nuint length);
-
     [LibraryImport(Library, EntryPoint = "ghostty_paste_encode")]
     public static partial int PasteEncode(byte* data, nuint length, [MarshalAs(UnmanagedType.U1)] bool bracketed, byte* buffer, nuint capacity, nuint* written);
 

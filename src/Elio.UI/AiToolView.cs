@@ -62,7 +62,6 @@ internal sealed class AiToolView : UserControl
         _reach = new WorkspaceView.AiReach(workspace, _questions, ShowErrand);
 
         Terminal = new TerminalView { Margin = TextInset, Tag = "ai-terminal", QuotePath = OperatingSystem.IsWindows() ? ShellQuote.Windows : ShellQuote.Posix };
-        Terminal.ConfirmPaste = text => Terminal.Session is { TellsPasteApart: true } ? Task.FromResult(true) : workspace.ConfirmPasteAsync(text, 1);
         Terminal.PicturePasted = PastePictureAsync;
         Terminal.SessionStarted += OnStarted;
         Terminal.SessionEnded += () => End(L.T("{0} has ended.", ToolName));

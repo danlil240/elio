@@ -156,6 +156,16 @@ public sealed class XClipboardTests
     });
 
     [Fact]
+    public Task WhatIsCopiedRightAfterItWasOpenedIsNotMissed() => RunAsync(async (desktop, clipboard) =>
+    {
+        int copied = 0;
+        clipboard.Copied += () => Interlocked.Increment(ref copied);
+        desktop.Copy(XCopy.Of(("UTF8_STRING", "at once")));
+        await UntilAsync(() => Volatile.Read(ref copied) == 1, "word that something was copied");
+        Assert.Equal("at once", (await clipboard.ReadAsync(Patience))?.Text);
+    }, new XStandIn { Busy = TimeSpan.FromMilliseconds(100) });
+
+    [Fact]
     public Task WhatProgramsCopyIsRead() => RunAsync(async (desktop, clipboard) =>
     {
         int copied = 0;
