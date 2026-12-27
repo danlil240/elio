@@ -2562,10 +2562,10 @@ public sealed partial class WorkspaceView : UserControl
 
     private void ConfigurePaste(TerminalPane pane) => pane.View.ConfirmPaste = text => ConfirmPasteAsync(text, InputTargetsFor(pane).Count());
 
-    /// <summary>Asks whether text that can be taken for typed commands is to be pasted.</summary>
+    /// <summary>Asks whether text is to be pasted into several terminals at once.</summary>
     /// <param name="targets">How many terminals it goes to.</param>
-    internal Task<bool> ConfirmPasteAsync(string text, int targets) => _dialogs.ConfirmAsync(
-        targets > 1 ? L.T("Pasting into {0} panes", targets) : L.T("Multi-line paste"),
+    private Task<bool> ConfirmPasteAsync(string text, int targets) => _dialogs.ConfirmAsync(
+        L.T("Pasting into {0} panes", targets),
         L.T("The pasted text may run immediately:\n\n{0}", text.Length <= 300 ? text : text[..300] + "…"),
         L.T("Paste"),
         danger: true);
@@ -3196,8 +3196,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (_current?.Active is not RdpPane pane) return;
 
-        // The end of a line is Enter there, which may run or send what stands before it.
-        await pane.View.PasteAsync(text => text.AsSpan().ContainsAny('\n', '\r') ? ConfirmPasteAsync(text, 1) : Task.FromResult(true));
+        await pane.View.PasteAsync();
         if (!AppServices.MobileLayout) pane.View.Focus();
     }
 

@@ -759,13 +759,6 @@ public sealed partial class TerminalSession : IAsyncDisposable
         }
     }
 
-    /// <summary>False when the text could run commands the moment it is pasted, which deserves a warning.</summary>
-    public static unsafe bool IsPasteSafe(string text)
-    {
-        byte[] utf8 = Encoding.UTF8.GetBytes(text);
-        fixed (byte* data = utf8) return Ghostty.PasteIsSafe(data, (nuint)utf8.Length);
-    }
-
     /// <summary>Sends pasted text the way the running program expects it. Every kind of paste goes through here.</summary>
     public unsafe void Paste(string text)
     {

@@ -566,7 +566,7 @@ public sealed class TerminalView : Control
     /// </summary>
     public Func<string, string?> QuotePath { get; set; } = ShellQuote.Posix;
 
-    /// <summary>Asked before pasting text that would run as soon as it arrives.</summary>
+    /// <summary>Asked before pasting text into more than one terminal.</summary>
     public Func<string, Task<bool>>? ConfirmPaste { get; set; }
 
     /// <summary>
@@ -1369,7 +1369,7 @@ public sealed class TerminalView : Control
         if (_session is null) return;
 
         bool reachesOthers = InputTargets?.Invoke().Skip(1).Any() == true;
-        if ((reachesOthers || !TerminalSession.IsPasteSafe(text)) && ConfirmPaste is not null && !await ConfirmPaste(text)) return;
+        if (reachesOthers && ConfirmPaste is not null && !await ConfirmPaste(text)) return;
         RestartBlink();
         TrackPaste(text);
         ForEachTarget(session => session.Paste(text));

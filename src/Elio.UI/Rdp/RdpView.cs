@@ -704,12 +704,11 @@ public sealed class RdpView : Control
     }
 
     /// <summary>Types what is on this device's clipboard into the desktop, for where the two clipboards are not shared.</summary>
-    /// <param name="confirm">Asked about the text before any of it is typed.</param>
-    public async Task PasteAsync(Func<string, Task<bool>>? confirm = null)
+    public async Task PasteAsync()
     {
         if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
         string? text = await clipboard.TryGetTextAsync();
-        if (string.IsNullOrEmpty(text) || (confirm is not null && !await confirm(text))) return;
+        if (string.IsNullOrEmpty(text)) return;
         _keyboard?.Break();
         if (_session is { } session) TypeText(session, text.Replace("\r\n", "\n").Replace('\r', '\n'));
     }

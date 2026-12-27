@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Text of several lines is pasted at once, without a warning first, and so is what **Type the clipboard's text** types into a desktop. A shell that does not tell pasted text from typed text runs each line as it arrives. Elio still asks before a paste goes into several panes at once.
+
 ## [0.5.201] - 2026-12-27
 
 Everything in the original's 0.5.1. Much of that was in 0.5.101 already and is described there; this is what is new since. **Open Mac screen** and the Localtonet sign-in stay out.

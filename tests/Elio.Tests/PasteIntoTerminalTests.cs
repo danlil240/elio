@@ -145,6 +145,56 @@ public sealed class PasteIntoTerminalTests(WindowFixture app) : IDisposable
     }));
 
     [EngineFact]
+    public void TextOfSeveralLines_IsPastedWithoutAQuestion() => app.Run(window => WithTerminal(window, (view, transport) =>
+    {
+        int asked = 0;
+        view.ConfirmPaste = _ =>
+        {
+            asked++;
+            return Task.FromResult(false);
+        };
+
+        Put(window, item => item.SetText("one\ntwo\n"));
+        Finish(window, view.PasteAsync(), "the paste");
+        Assert.Equal("one\rtwo\r", Heard(window, transport));
+
+        transport.Say("\u001b[?2004hready");
+        window.Until(() => Row(view, 0) == "ready", "the program");
+        Finish(window, view.PasteAsync(), "the paste");
+        Assert.Equal("\u001b[200~one\ntwo\n\u001b[201~", Heard(window, transport));
+
+        // Text that says that the paste is over does not get to end it, and to have the rest taken for typing.
+        Finish(window, view.PasteTextAsync("one\u001b[201~\ntwo"), "the paste");
+        string heard = Heard(window, transport);
+        Assert.EndsWith("two\u001b[201~", heard, StringComparison.Ordinal);
+        Assert.Equal(heard.Length - 6, heard.IndexOf("\u001b[201~", StringComparison.Ordinal));
+        Assert.Equal(0, asked);
+    }));
+
+    [EngineFact]
+    public void TextForSeveralTerminals_IsPastedOnlyOnceThatIsConfirmed() => app.Run(window => WithTerminal(window, (view, transport) =>
+    {
+        bool answer = false;
+        int asked = 0;
+        view.InputTargets = () => [view.Session!, view.Session!];
+        view.ConfirmPaste = _ =>
+        {
+            asked++;
+            return Task.FromResult(answer);
+        };
+
+        Finish(window, view.PasteTextAsync("one"), "the paste");
+        window.Settle();
+        Assert.Equal(1, asked);
+        Assert.Empty(transport.HeardSoFar());
+
+        answer = true;
+        Finish(window, view.PasteTextAsync("one"), "the paste");
+        Assert.Equal(2, asked);
+        Assert.StartsWith("one", Heard(window, transport), StringComparison.Ordinal);
+    }));
+
+    [EngineFact]
     public void APathHere_IsWrittenForTheShell_AndMarkedAsPastedWhereAProgramAsksForThat() => app.Run(window => WithTerminal(window, (view, transport) =>
     {
         Assert.True(view.EnterPaths(["/tmp/a.png", "/tmp/it's here.txt"]));

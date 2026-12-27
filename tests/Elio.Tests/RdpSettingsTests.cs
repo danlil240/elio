@@ -293,7 +293,7 @@ public sealed class RdpSettingsTests(WindowFixture app)
     }
 
     [Fact]
-    public void MoreThanOneLine_IsTypedOnlyAfterAYes()
+    public void MoreThanOneLine_IsTypedWithoutAQuestion()
     {
         HostEntry host = Office();
         var computer = new RdpStandIn();
@@ -302,19 +302,9 @@ public sealed class RdpSettingsTests(WindowFixture app)
             Open(window, host);
             Copy(window, "cd /srv\r\nls");
             window.Choose(Tab(window), L.T("Type the clipboard's text"));
-            window.Until(() => window.Dialogs.IsVisible, "the question");
-            window.Settle();
-            Assert.Contains(WindowDriver.Texts(window.Dialogs), text => text.Contains("cd /srv"));
-            window.Click(window.Find<Button>("secondary", window.Dialogs));
-            window.Settle();
-            Assert.Empty(computer.Open!.Typed);
-
-            window.Choose(Tab(window), L.T("Type the clipboard's text"));
-            window.Until(() => window.Dialogs.IsVisible, "the question again");
-            window.Settle();
-            window.Click(window.Find<Button>("primary", window.Dialogs));
-            window.Until(() => computer.Open.Typed.Count == 3, "the text to be typed");
-            Assert.Equal(["cd /srv", "key 1C", "ls"], computer.Open.Typed);
+            window.Until(() => computer.Open!.Typed.Count == 3, "the text to be typed");
+            Assert.False(window.Dialogs.IsVisible);
+            Assert.Equal(["cd /srv", "key 1C", "ls"], computer.Open!.Typed);
         });
     }
 
