@@ -81,6 +81,9 @@ public sealed class XClipboard : IDisposable
             }
 
             foreach (uint selection in (uint[])[atoms["CLIPBOARD"], Primary]) connection.Send(new XRequest(fixes, Tell).Word(connection.Window).Word(selection).Word(NewOwner));
+
+            // An answer to this comes once the server has got to that, and says from then on what is copied.
+            await connection.OwnsAsync(atoms["CLIPBOARD"]).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
             return new XClipboard(connection, atoms, events);
         }
