@@ -662,6 +662,12 @@ public sealed class AppSettings : IVersionedFile
     public bool RestoreSessions { get; set; } = true;
 
     /// <summary>
+    /// Whether a terminal goes away by itself when its shell ends, as after "exit" or Ctrl+D, and the tab with it if it
+    /// was the only one there. Off unless turned on. A connection that broke stays, with its button to connect again.
+    /// </summary>
+    public bool CloseWhenShellEnds { get; set; }
+
+    /// <summary>
     /// Whether closing a window asks first while it still has connections open. On unless turned off: a window closed
     /// by a slip of the hand ends every program running in its terminals.
     /// </summary>
@@ -683,6 +689,12 @@ public sealed class AppSettings : IVersionedFile
 
     /// <summary>Whether tabs working in the same git repository are kept next to each other.</summary>
     public bool GroupTabsByRepository { get; set; }
+
+    /// <summary>
+    /// The local shell that opens when the user does not say which: one found on this computer or one of their own. Null
+    /// is the first one found, which also opens where the chosen one is not there.
+    /// </summary>
+    public Guid? DefaultShell { get; set; }
 
     /// <summary>Whether local shells keep running after the window closes, to be picked up by the next one.</summary>
     public bool KeepShellsRunning { get; set; }
@@ -707,6 +719,9 @@ public sealed class AppSettings : IVersionedFile
 
     /// <summary>Whether the file lists leave out hidden files and folders: names that start with a dot, and files marked hidden on Windows.</summary>
     public bool HideHiddenFiles { get; set; }
+
+    /// <summary>F5 copies what is chosen in a list of files to the other side, as in Norton Commander, and does not refresh the list.</summary>
+    public bool CopyFilesWithF5 { get; set; }
 
     /// <summary>
     /// Whether the list of a server's files goes where the terminal beside it goes. Off unless turned on, because a
@@ -827,6 +842,9 @@ public sealed class AppSettings : IVersionedFile
     /// </summary>
     public bool SystemNotifications { get; set; } = true;
 
+    /// <summary>How wide the user has made the server list. Null is the usual width.</summary>
+    public double? ServerListWidth { get; set; }
+
     /// <summary>Where encrypted copies of the library are kept. Empty means sync is off.</summary>
     public string? SyncServer { get; set; }
 
@@ -901,8 +919,11 @@ public sealed class PaneLayout : CarriesUnknown
     /// <summary>The second server of a file pane that shows two servers side by side, in place of this computer.</summary>
     public Guid? OtherHostId { get; set; }
 
-    /// <summary>The folder a local shell was in, so it can start there again.</summary>
+    /// <summary>The folder a shell was in, or the one a server's files were shown of, so it can start there again.</summary>
     public string? Directory { get; set; }
+
+    /// <summary>The same for the second server of a file pane.</summary>
+    public string? OtherDirectory { get; set; }
 
     /// <summary>The name of a local shell that was left running, so it can be picked up again.</summary>
     public string? ShellId { get; set; }
@@ -956,6 +977,8 @@ public sealed class SessionLayout : IVersionedFile
     public bool ServersHidden { get; set; }
 
     public List<TabLayout> Tabs { get; set; } = [];
+
+    /// <summary>The place among them of the tab that was in front, counting from zero.</summary>
     public int ActiveTab { get; set; }
 
     /// <summary>The window that was worked in last. Null on a phone, and in files from before this was kept.</summary>
@@ -1004,6 +1027,7 @@ public sealed class WorkspaceFile : IVersionedFile
 [JsonSerializable(typeof(VaultContents))]
 [JsonSerializable(typeof(IdentitySecret))]
 [JsonSerializable(typeof(FrequentFoldersFile))]
+[JsonSerializable(typeof(ServerSystemsFile))]
 [JsonSerializable(typeof(HostAuthoritiesFile))]
 internal sealed partial class CoreJsonContext : JsonSerializerContext;
 

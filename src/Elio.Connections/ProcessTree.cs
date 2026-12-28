@@ -139,14 +139,19 @@ public static partial class ProcessTree
     /// <summary>
     /// Adds those of the given shells that are at their prompt. There a shell is inside a read of its console and
     /// stays in it until a key is pressed. While it runs a script it is not, even if the script only sleeps. What
-    /// looks the same as a prompt is a script that has asked for input itself, or that is held up for a while in the
-    /// middle of a read or a write.
+    /// looks the same as a prompt is a script that has asked for input itself.
     /// </summary>
+    /// <remarks>
+    /// A script can also be held up in a call to its console, by a busy computer or because nobody takes the output.
+    /// Then it is the console's own program that has something left to do. At a prompt that one has done all it was
+    /// asked for and waits for more.
+    /// </remarks>
     /// <param name="shells">For each shell the processes to look at: itself, or the innermost of those started from it.</param>
     [SupportedOSPlatform("windows")]
     private static void AddThoseAtTheirPrompt(Dictionary<int, List<int>> shells, HashSet<int> idle)
     {
         Dictionary<int, ulong> before = [];
+        Dictionary<int, int> consoles = shells.Values.SelectMany(ids => ids).Distinct().ToDictionary(id => id, ConsoleOf);
         for (int look = 0; look < Looks && shells.Count > 0; look++)
         {
             // Writing to the console looks the same as reading from it, if only for a moment. So one look says
@@ -156,12 +161,15 @@ public static partial class ProcessTree
             HashSet<int> wanted = [.. shells.Values.SelectMany(ids => ids)];
             var still = new HashSet<int>();
             Dictionary<int, ulong> now = [];
-            foreach (Process process in Processes())
+            Process[] all = Processes();
+            try
             {
-                using (process)
+                // The consoles come first. A shell that is still in the same call after its console was seen with
+                // nothing left to do is in one that the console has already put aside, until a key is pressed.
+                HashSet<int> hosts = [.. wanted.Select(id => consoles[id])];
+                HashSet<int> done = [.. all.Where(p => hosts.Contains(p.Id) && WaitsForRequests(p)).Select(p => p.Id)];
+                foreach (Process process in all.Where(p => wanted.Contains(p.Id) && done.Contains(consoles[p.Id])))
                 {
-                    if (!wanted.Contains(process.Id)) continue;
-
                     // cmd does all of its work in its first thread. Another one is not its own.
                     bool isCmd = process.ProcessName.Equals("cmd", StringComparison.OrdinalIgnoreCase);
                     foreach (ProcessThread thread in process.Threads.Cast<ProcessThread>().Take(isCmd ? 1 : int.MaxValue))
@@ -171,6 +179,10 @@ public static partial class ProcessTree
                         if (before.TryGetValue(thread.Id, out ulong last) && last == time) still.Add(process.Id);
                     }
                 }
+            }
+            finally
+            {
+                foreach (Process process in all) process.Dispose();
             }
 
             before = now;
@@ -203,20 +215,99 @@ public static partial class ProcessTree
     {
         if (thread.ThreadState != System.Diagnostics.ThreadState.Wait) return null;
 
-        // This is what Windows calls the wait of a read or a write that has not come to its end. The other is a wait
-        // that a program asked for, as a script does that sleeps. In cmd there is no such command, but there may be
-        // Clink, which waits until there is something to read before it reads it.
+        // This is what Windows calls the wait of a read or a write that has not come to its end, of the console or of
+        // a file. The other is a wait that a program asked for, as a script does that sleeps. In cmd there is no such
+        // command, but there may be Clink, which waits until there is something to read before it reads it.
         bool reads = thread.WaitReason == ThreadWaitReason.Executive;
         if (!reads && !(ofCmd && thread.WaitReason == ThreadWaitReason.UserRequest)) return null;
 
-        const uint QueryInformation = 0x40;
-        nint handle = OpenThread(QueryInformation, false, (uint)thread.Id);
+        const uint GetContext = 0x8, QueryInformation = 0x40;
+        nint handle = OpenThread(GetContext | QueryInformation, false, (uint)thread.Id);
         if (handle == 0) return null;
         try
         {
+            if (reads && !IsInDeviceCall(handle)) return null;
+
             // cmd waits in that other way while it copies a file, too. Then a read or a write of it is under way.
             if (!reads && (!GetThreadIOPendingFlag(handle, out bool underWay) || underWay)) return null;
             return QueryThreadCycleTime(handle, out ulong cycles) ? cycles : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    // Whether a thread waits inside a call to a device. A console is one, and a file or a pipe that is read or written
+    // is not: a script can be held up there for as long as a slow disk or another program takes.
+    [SupportedOSPlatform("windows")]
+    private static unsafe bool IsInDeviceCall(nint thread)
+    {
+        const int LastSystemCall = 21;
+        LastCall call = default;
+        return DeviceCall is int number && NtQueryInformationThread(thread, LastSystemCall, &call, sizeof(LastCall), out _) == 0 && call.Number == number;
+    }
+
+    // The number of NtDeviceIoControlFile, which is another one in each version of Windows. The function itself has it:
+    // it does nothing but pass the number on. Null where it does not look as expected. Then no PowerShell and hardly
+    // any cmd is called idle, and closing one asks.
+    private static readonly int? DeviceCall = OperatingSystem.IsWindows() ? FindDeviceCall() : null;
+
+    [SupportedOSPlatform("windows")]
+    private static unsafe int? FindDeviceCall()
+    {
+        if (!NativeLibrary.TryLoad("ntdll", out nint library) || !NativeLibrary.TryGetExport(library, "NtDeviceIoControlFile", out nint function)) return null;
+
+        uint* code = (uint*)function;
+        return RuntimeInformation.ProcessArchitecture switch
+        {
+            // mov r10, rcx; mov eax, number
+            Architecture.X64 when code[0] == 0xB8D18B4C => (int)code[1],
+
+            // svc number
+            Architecture.Arm64 when (code[0] & 0xFFE0001F) == 0xD4000001 => (int)(code[0] >> 5 & 0xFFFF),
+            _ => null,
+        };
+    }
+
+    // Whether the program behind a console has done all it was asked for. The thread that takes the requests then has
+    // a read of the next one under way. While it works on one it has none, even if all it does is wait.
+    [SupportedOSPlatform("windows")]
+    private static bool WaitsForRequests(Process console)
+    {
+        const uint QueryInformation = 0x40;
+        foreach (ProcessThread thread in console.Threads)
+        {
+            if (thread.ThreadState != System.Diagnostics.ThreadState.Wait || thread.WaitReason != ThreadWaitReason.UserRequest) continue;
+
+            nint handle = OpenThread(QueryInformation, false, (uint)thread.Id);
+            if (handle == 0) continue;
+            try
+            {
+                if (GetThreadIOPendingFlag(handle, out bool underWay) && underWay) return true;
+            }
+            finally
+            {
+                CloseHandle(handle);
+            }
+        }
+
+        return false;
+    }
+
+    // The process that is the console of the given one, or 0.
+    [SupportedOSPlatform("windows")]
+    private static unsafe int ConsoleOf(int id)
+    {
+        const uint QueryLimitedInformation = 0x1000;
+        const int ConsoleHostProcess = 49;
+        nint handle = OpenProcess(QueryLimitedInformation, false, (uint)id);
+        if (handle == 0) return 0;
+        try
+        {
+            // The lowest two bits say what kind of console it is.
+            nint host = 0;
+            return NtQueryInformationProcess(handle, ConsoleHostProcess, &host, sizeof(nint), out _) == 0 ? (int)(host & ~3) : 0;
         }
         finally
         {
@@ -323,6 +414,23 @@ public static partial class ProcessTree
         public uint Flags;
         public fixed char File[260];
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastCall
+    {
+        public nint FirstArgument;
+        public ushort Number;
+        public ulong WaitTime;
+    }
+
+    [LibraryImport("ntdll")]
+    private static unsafe partial int NtQueryInformationThread(nint thread, int kind, void* information, int length, out int written);
+
+    [LibraryImport("ntdll")]
+    private static unsafe partial int NtQueryInformationProcess(nint process, int kind, void* information, int length, out int written);
+
+    [LibraryImport("kernel32")]
+    private static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);
 
     [LibraryImport("kernel32", SetLastError = true)]
     private static partial nint CreateToolhelp32Snapshot(uint flags, uint processId);

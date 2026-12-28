@@ -106,10 +106,11 @@ public partial class MainWindow : Window
         // Asked only about a closing of this one window. When all of Elio ends, for a new version or with the computer
         // shutting down, the reason is another one, and that is not held up. Whether the program asked for the closing
         // says nothing here: the button drawn in the title bar closes the window that way too.
-        if (!_closeAgreed && !QuitAgreed && e.CloseReason == WindowCloseReason.WindowClosing && (View.Workspace.AsksBeforeClosing || EndsTunnels))
+        if (!_closeAgreed && !QuitAgreed && e.CloseReason == WindowCloseReason.WindowClosing && (View.Workspace.AsksBeforeClosing || EndsTunnels || (WorkspaceView.All.Count == 1 && View.Workspace.FoldersToAsk)))
         {
             // The answer takes as long as the user does, and a closing cannot wait for it. So this one is
-            // called off, and asked for again once the answer is yes.
+            // called off, and asked for again once the answer is yes. Servers that have to say where their
+            // terminals are take a moment too.
             e.Cancel = true;
             _ = CloseIfAgreedAsync();
             return;
@@ -130,6 +131,7 @@ public partial class MainWindow : Window
         {
             if (!await View.Workspace.ConfirmCloseAllAsync(ComeForward)) return;
             if (WorkspaceView.All.Count == 1 && !await View.Workspace.ConfirmStoppingTunnelsAsync(ComeForward)) return;
+            if (WorkspaceView.All.Count == 1) await View.Workspace.AskForLastFoldersAsync();
 
             CloseWithoutAsking();
         }

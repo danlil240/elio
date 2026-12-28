@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Headless;
 using Elio.Connections;
 using Elio.UI;
 using Elio.UI.Files;
@@ -88,4 +90,106 @@ public sealed class FilesViewDropTests(WindowFixture app) : IDisposable
 
         Assert.Equal([here], second.Local.DraggedBy(here));
     });
+
+    [Fact]
+    public void DroppedOnAFolder_TheyGoIntoThatOne() => WithTwoPanes(Server("other"), (_, first, second) =>
+    {
+        string into = Path.Combine(_folder, "in");
+        second.Local.Take([OnServer("/etc/hosts")], second.Remote, into);
+        Assert.Equal((TransferKind.Download, into), (second.Queue.Jobs[0].Kind, second.Queue.Jobs[0].Target));
+
+        // From another pane, and between the two servers of one.
+        second.Local.Take([OnServer("/etc/hosts")], first.Remote, into);
+        first.Local.Take([OnServer("/etc/hosts")], first.Remote, "/srv/in");
+        Assert.Equal([(TransferKind.Download, into), (TransferKind.Copy, "/srv/in")], first.Queue.Jobs.Select(j => (j.Kind, j.Target)));
+
+        // From this computer to the server.
+        second.Remote.Take([new FileRow("a.txt", Path.Combine(_folder, "a.txt"), 1, DateTime.UtcNow, false, false, string.Empty, null)], second.Local, "/srv/in");
+        Assert.Equal((TransferKind.Upload, "/srv/in"), (second.Queue.Jobs[1].Kind, second.Queue.Jobs[1].Target));
+    });
+
+    [Fact]
+    public void DroppedOnAFolderOfTheirOwnList_TheyAreMovedIntoIt()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "in", "deep"));
+        Directory.CreateDirectory(Path.Combine(_folder, "along"));
+        foreach (string name in new[] { "a.txt", "b.txt", "taken.txt", Path.Combine("in", "taken.txt"), Path.Combine("along", "c.txt") }) File.WriteAllText(Path.Combine(_folder, name), name);
+
+        WithTwoPanes(null, (window, _, view) =>
+        {
+            FilePanel panel = view.Local;
+            window.Until(() => panel.Rows.Count == 5, "the files");
+            FileRow Row(string name) => panel.Rows.Single(r => r.Name == name);
+            FileRow into = Row("in"), a = Row("a.txt"), b = Row("b.txt"), along = Row("along"), taken = Row("taken.txt");
+
+            // Only a folder takes something, and neither itself nor a folder it is in.
+            Assert.True(panel.CanMoveInto(into, [a, b, along]));
+            Assert.False(panel.CanMoveInto(b, [a]));
+            Assert.False(panel.CanMoveInto(null, [a]));
+            Assert.False(panel.CanMoveInto(into, [a, into]));
+            Assert.False(panel.CanMoveInto(new FileRow("deep", Path.Combine(into.Path, "deep"), 0, DateTime.UtcNow, true, false, string.Empty, null), [into]));
+
+            Task moved = panel.MoveIntoAsync(into, [a, b, along]);
+            window.Until(() => moved.IsCompleted, "the files to be moved");
+            Assert.Equal(["in", "taken.txt"], panel.Rows.Select(r => r.Name).Order());
+            Assert.Equal(["a.txt", "along", "b.txt", "deep", "taken.txt"], Directory.EnumerateFileSystemEntries(into.Path).Select(Path.GetFileName).Order());
+            Assert.Equal("a.txt", File.ReadAllText(Path.Combine(into.Path, "a.txt")));
+            Assert.True(File.Exists(Path.Combine(into.Path, "along", "c.txt")));
+            Assert.Contains(into.Path, panel.StatusText);
+
+            // One of that name is there already, and stays as it is.
+            Task refused = panel.MoveIntoAsync(into, [taken]);
+            window.Until(() => refused.IsCompleted, "the refusal");
+            Assert.Contains("taken.txt", panel.StatusText);
+            Assert.Equal("taken.txt", File.ReadAllText(taken.Path));
+            Assert.Equal(Path.Combine("in", "taken.txt"), File.ReadAllText(Path.Combine(into.Path, "taken.txt")));
+        });
+    }
+
+    [Fact]
+    public void WhereNamesDifferByCaseOnly_TheyAreTwoFoldersOnAServer() => WithTwoPanes(null, (_, first, _) =>
+    {
+        FileRow Folder(string path) => new(path[1..], path, 0, DateTime.UtcNow, true, false, string.Empty, null);
+        Assert.True(first.Remote.CanMoveInto(Folder("/logs"), [Folder("/Logs")]));
+        Assert.True(first.Remote.CanMoveInto(Folder("/logs-old"), [Folder("/logs")]));
+        Assert.False(first.Remote.CanMoveInto(Folder("/logs/old"), [Folder("/logs")]));
+    });
+
+    // The pointer over the row of a folder, as the system tells it during a drag.
+    [Fact]
+    public void OverAFolder_ItsRowIsMarked_AndTheDropGoesThere()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "in"));
+        File.WriteAllText(Path.Combine(_folder, "a.txt"), "a");
+        app.Run(window =>
+        {
+            var view = new FilesView(Server("one"), null, window.Dialogs);
+            var other = new Avalonia.Controls.Window { Width = 1000, Height = 700, Content = view };
+            other.Show();
+            try
+            {
+                Task listed = view.Local.NavigateAsync(_folder);
+                window.Until(() => listed.IsCompleted && view.Local.Rows.Count == 2, "the files");
+                window.Settle();
+                Avalonia.Controls.Grid row = window.Tagged<Avalonia.Controls.Grid>("file-row", view.Local).Single(g => ((FileRow)g.DataContext!).Name == "in");
+                Avalonia.Point at = row.TranslatePoint(new Avalonia.Point(20, 5), other)!.Value;
+                var data = new Avalonia.Input.DataTransfer();
+                data.Add(Avalonia.Input.DataTransferItem.Create(FilePanel.RowsFormat, [OnServer("/etc/hosts")]));
+
+                void Say(Avalonia.Input.Raw.RawDragEventType what, Avalonia.Point where) => other.DragDrop(where, what, data, Avalonia.Input.DragDropEffects.Copy);
+                Say(Avalonia.Input.Raw.RawDragEventType.DragEnter, at);
+                Say(Avalonia.Input.Raw.RawDragEventType.DragOver, at);
+                Assert.Same(ElioColors.Selection, row.Background);
+                Say(Avalonia.Input.Raw.RawDragEventType.Drop, at);
+                Assert.NotSame(ElioColors.Selection, row.Background);
+                Assert.Equal(Path.Combine(_folder, "in"), Assert.Single(view.Queue.Jobs).Target);
+            }
+            finally
+            {
+                other.Close();
+                Task ended = view.CloseAsync();
+                window.Until(() => ended.IsCompleted, "the pane to end");
+            }
+        });
+    }
 }

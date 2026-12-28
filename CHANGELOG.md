@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.501] - 2026-12-28
+
+Everything in the original's 0.5.2, 0.5.3 and 0.5.4, with two exceptions. **Open Mac screen** and its login window stay out, because this fork's releases are built without the helper they need. So do the Localtonet devices with their new setting, and the line at the bottom of the server list that links to the original's maker.
+
+### Added
+
+- The edge of the server list can be dragged to make the list wider or narrower. A double click on it brings the usual width back.
+- **Default local shell** in Settings: which shell the terminal button, **Local shell** on the first page and Ctrl+Shift+L open. It can be one that Elio found or one that you added.
+- **Close a terminal when its shell ends, for example with exit or Ctrl+D** in Settings. It is off unless you turn it on. A connection that broke stays, and so does a shell that ended as soon as it began.
+- **Move pane to new tab**, in the right-click menu of a terminal or a tab and in the palette, takes a pane out of a split and gives it a tab of its own. Its connection, the program in it and its scrollback stay.
+- Terminals and lists of files on SSH servers come back in the folder they were in, after a restart, with **Reopen closed tab** and in saved workspaces. For a terminal Elio types the `cd`, unless you began to type first.
+- More keys in the list of files: `F3` previews, `F6` moves to the other side, `F8` deletes and `Ctrl+R` refreshes. With **F5 copies files to the other side, as in Norton Commander (Ctrl+R refreshes)** in Settings, `F5` copies what is selected.
+- Files can be dragged onto a folder in a list of files. From the same list they are moved into it. From the other side, or from another program, they are copied into it, where they used to go into the folder shown.
+
+### Changed
+
+- The files of a server open in the folder they were in the last time, also in a new tab. The folder an FTP server is set to open first still goes before it.
+- The right-click menu of a server has only the usual way to the screen of its system, and the rest is under **More**, VNC among them. A Mac no longer has Remote Desktop at all. Elio learns the system the first time you connect. VNC stays in the menu itself where you have saved its password, and where there is no other way.
+- When a shell or connection in the terminal you type in ends, Enter presses **Reopen** or **Reconnect**. It took the mouse before.
+- When files are to be deleted, Enter answers the question. The mouse was needed before.
+
+### Fixed
+
+- On Linux, keys such as ü, ö and ä on a German keyboard arrived as `[`, `;` and `'` in programs that use the Kitty keyboard protocol, such as Claude Code.
+- After a restart the tab that was in front is in front again. It was always the last one.
+- On Windows, saving no longer fails when another program, such as a virus scanner or a backup, has Elio's file open for a moment. What was being saved was lost then.
+- Closing a terminal on Windows could end a script in PowerShell or `cmd` without asking. It happened while the script waited for a slow file or network folder, or for the terminal to take its output.
+- **Tell me when the output shows** could miss a line while the computer was busy with something else.
+- What a server prints the moment you connect could be missing from a saved output or a recording, and **Tell me when the output shows** could miss it.
+- An upload to an FTP server that broke off and was taken up again could leave a wrong file there and count as done, if the server was still writing down what it had of the first attempt. Elio waits for that now.
+- Sending a file with Xmodem or Ymodem over a slow line could end with "The other side cancelled the transfer." when a block was lost after another had been sent twice.
+- When a VNC server stopped taking what was typed, the desktop could close as if the server had ended it. It says that the server stopped answering now.
+- Ctrl+C, Ctrl+Z and Ctrl+\ did nothing to a program in a local shell on a Mac, and what ran there went on after its tab was closed.
+
 ## [0.5.202] - 2026-12-27
 
 ### Changed

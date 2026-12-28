@@ -55,6 +55,12 @@ internal static class KeyMap
         return mods;
     }
 
+    /// <summary>
+    /// Whether the key types a character that depends on the user's keyboard. Space is one everywhere, and some phones
+    /// report it as a key alone, with no text to follow.
+    /// </summary>
+    public static bool TypesCharacter(Key logical, TerminalKey physical) => physical != TerminalKey.Space && Unshifted(logical, physical) != 0;
+
     /// <summary>The character the key gives without Shift. Uses the logical key, so non-US layouts stay correct.</summary>
     public static uint Unshifted(Key key, TerminalKey physical)
     {

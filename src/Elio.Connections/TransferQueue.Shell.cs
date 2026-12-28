@@ -153,7 +153,7 @@ public sealed partial class TransferQueue
             await (file.Job.Kind == TransferKind.Upload
                 ? UploadThroughShellAsync(file, server, cancellation)
                 : DownloadThroughShellAsync(file, server, cancellation)).ConfigureAwait(false);
-            file.Job.FileDone();
+            file.Job.FileDone(file);
         }
         catch (Exception ex) when (IsAboutOneOnly(ex, server, cancellation))
         {

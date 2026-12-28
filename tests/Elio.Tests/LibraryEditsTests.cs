@@ -141,6 +141,43 @@ public sealed class LibraryEditsTests : TempDataDirectoryTest
         Assert.Equal("web-299", Assert.Single(Stores.Hosts().Load().Hosts).Name);
     }
 
+    // On Windows a file cannot be replaced while another program has the copy beside it open: a second Elio that reads it
+    // because the file itself was just being replaced, a virus scanner or a backup.
+    [Theory]
+    [InlineData("hosts.json.bak", FileShare.ReadWrite | FileShare.Delete)]
+    [InlineData("hosts.json", FileShare.ReadWrite)]
+    public async Task AFileThatAnotherProgramHoldsForAMoment_IsSavedAllTheSame(string held, FileShare share)
+    {
+        SaveTwice();
+        Task save;
+        using (new FileStream(Path.Combine(DataDirectory, held), FileMode.Open, FileAccess.Read, share))
+        {
+            save = Task.Run(() => Stores.Hosts().Save(new HostLibrary { Hosts = [Host("new", Later)] }));
+            await Task.WhenAny(save, Task.Delay(50));
+        }
+
+        await save;
+        Assert.Equal("new", Assert.Single(Stores.Hosts().Load().Hosts).Name);
+    }
+
+    [WindowsFact]
+    public void AFileThatAnotherProgramKeepsHolding_IsLeftAsItWas_AndThatIsSaid()
+    {
+        SaveTwice();
+        using (new FileStream(Path.Combine(DataDirectory, "hosts.json.bak"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            Assert.Throws<IOException>(() => Stores.Hosts().Save(new HostLibrary { Hosts = [Host("new", Later)] }));
+        }
+
+        Assert.Equal("second", Assert.Single(Stores.Hosts().Load().Hosts).Name);
+    }
+
+    // The first time there is nothing to keep a copy of.
+    private static void SaveTwice()
+    {
+        foreach (string name in (string[])["first", "second"]) Stores.Hosts().Save(new HostLibrary { Hosts = [Host(name, Earlier)] });
+    }
+
     [Fact]
     public async Task ReadingTheVault_FromAnotherProcess_DoesNotStopTheWindowSavingAPassword()
     {

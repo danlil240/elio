@@ -57,6 +57,7 @@ public static class SyncedSettings
         Flag(nameof(AppSettings.HighlightUnknownCommands), s => s.HighlightUnknownCommands, (s, v) => s.HighlightUnknownCommands = v),
         Flag(nameof(AppSettings.EditorWrap), s => s.EditorWrap, (s, v) => s.EditorWrap = v),
         Flag(nameof(AppSettings.HideHiddenFiles), s => s.HideHiddenFiles, (s, v) => s.HideHiddenFiles = v),
+        Flag(nameof(AppSettings.CopyFilesWithF5), s => s.CopyFilesWithF5, (s, v) => s.CopyFilesWithF5 = v),
         new(nameof(AppSettings.Highlights), ReadHighlights, WriteHighlights),
     ];
 

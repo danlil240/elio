@@ -881,11 +881,12 @@ internal sealed class ModemTransfer
             await using Stream source = await file.Open(_cancel.Token).ConfigureAwait(false);
 
             await AwaitInvitationAsync().ConfigureAwait(false);
-            await SendBlockAsync(0, YmodemFile.MakeBlock(file.Name, file.Size, file.Modified, files.Count - i, bytesLeft), first: true).ConfigureAwait(false);
+            bool once = await SendBlockAsync(0, YmodemFile.MakeBlock(file.Name, file.Size, file.Modified, files.Count - i, bytesLeft), first: true).ConfigureAwait(false);
             bytesLeft -= Math.Max(0, file.Size);
 
-            // The receiver asks once for the announcement and once more for the file itself.
-            await AwaitInvitationAsync(announced: true).ConfigureAwait(false);
+            // The receiver asks once for the announcement and once more for the file itself. If it was told twice, it may
+            // answer twice and ask twice, and then only the last letter has nothing behind it.
+            await AwaitInvitationAsync(announced: once).ConfigureAwait(false);
             await SendContentAsync(source, file, LargeBlock).ConfigureAwait(false);
             await SendEndOfFileAsync(last: i == files.Count - 1).ConfigureAwait(false);
         }
@@ -923,7 +924,8 @@ internal sealed class ModemTransfer
     /// Nothing has been taken yet in this part of the exchange, so the receiver may still be asking for it to begin.
     /// </param>
     /// <param name="required">Whether a receiver that says nothing to it is a failure.</param>
-    private async Task SendBlockAsync(byte number, ReadOnlyMemory<byte> data, bool first, bool required = true)
+    /// <returns>Whether sending it once was enough.</returns>
+    private async Task<bool> SendBlockAsync(byte number, ReadOnlyMemory<byte> data, bool first, bool required = true)
     {
         for (int attempt = 0; attempt < MaxRetries; attempt++)
         {
@@ -934,7 +936,7 @@ internal sealed class ModemTransfer
             {
                 // No answers in this mode. All a receiver can do about a block it did not like is give up.
                 LookForCancel();
-                return;
+                return true;
             }
 
             int answer = required
@@ -943,7 +945,9 @@ internal sealed class ModemTransfer
             switch (answer)
             {
                 case Ack:
-                    return;
+                    if (attempt == 0) return true;
+                    if (required) await SkipRepeatedAnswersAsync().ConfigureAwait(false);
+                    return false;
 
                 case WantCrc:
                     // The receiver is still asking to begin, so the block was lost. It also says how to check it.
@@ -952,12 +956,29 @@ internal sealed class ModemTransfer
 
                 case < 0:
                     // A receiver that is there asks again when it has waited too long, so silence means it is gone.
-                    if (!required) return;
+                    if (!required) return attempt == 0;
                     throw new Aborted(L.T("The server stopped answering."));
             }
         }
 
         throw new Aborted(L.T("Too many retries."));
+    }
+
+    /// <summary>Lets go by what else a receiver says to a block that was sent more than once.</summary>
+    /// <remarks>
+    /// A receiver that has waited too long asks again, and the block may be on its way all the same. Then it gets both and
+    /// answers both. Answers have no numbers, so the second would count for the block after this one, and so on to the end
+    /// of the file: a block that is lost could not be sent again any more, since the sender would be past it already.
+    /// </remarks>
+    private async Task SkipRepeatedAnswersAsync()
+    {
+        for (int skipped = 0; skipped < MaxRetries; skipped++)
+        {
+            int value = await NextAsync(_limits.Quiet).ConfigureAwait(false);
+            if (value is Ack or Nak) continue;
+            if (value >= 0) _offset--;
+            return;
+        }
     }
 
     /// <summary>What the receiver says next: one of the answers given, <see cref="Silence"/> or <see cref="Left"/>.</summary>

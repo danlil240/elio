@@ -41,7 +41,13 @@ public sealed class OutputWatcher
     private sealed record Rule(Regex Pattern, string? Reply)
     {
         public long LastReply = long.MinValue;
+
+        // Whether it was slow at a second try as well. Then it is the pattern and not the computer, and it gets no more of them.
+        public bool IsSlow;
     }
+
+    /// <summary>How long the second try may take for a line whose first ran out of time.</summary>
+    internal TimeSpan SecondLimit { get; init; } = TimeSpan.FromMilliseconds(500);
 
     private readonly List<Rule> _rules;
     private readonly Decoder _decoder = new UTF8Encoding(false).GetDecoder();
@@ -168,6 +174,36 @@ public sealed class OutputWatcher
         if (Match(line, replyOnly: false, skipReplies: answered) is { } hit) found.Add(hit);
     }
 
+    // The time a match takes is that of the clock, so a computer with much else to do can use it up on the simplest pattern.
+    // What the user waits for would then be missed, so the line is looked at once more, with more time.
+    private bool Matches(Rule rule, string line)
+    {
+        try
+        {
+            return rule.Pattern.IsMatch(line);
+        }
+        catch (RegexMatchTimeoutException) when (!rule.IsSlow)
+        {
+            long start = Stopwatch.GetTimestamp();
+            try
+            {
+                return new Regex(rule.Pattern.ToString(), rule.Pattern.Options, SecondLimit).IsMatch(line);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return false;
+            }
+            finally
+            {
+                rule.IsSlow = Stopwatch.GetElapsedTime(start) > MatchTimeout;
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
     private TriggerHit? Match(string line, bool replyOnly, bool skipReplies = false)
     {
         foreach (Rule rule in _rules)
@@ -175,14 +211,7 @@ public sealed class OutputWatcher
             if (replyOnly && rule.Reply is null) continue;
             if (skipReplies && rule.Reply is not null) continue;
 
-            try
-            {
-                if (!rule.Pattern.IsMatch(line)) continue;
-            }
-            catch (RegexMatchTimeoutException)
-            {
-                continue;
-            }
+            if (!Matches(rule, line)) continue;
 
             if (rule.Reply is not null)
             {

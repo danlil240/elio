@@ -135,8 +135,8 @@ public sealed class WorkspaceLayoutTests : TempDataDirectoryTest
         {
             Tabs =
             [
-                new TabLayout { Root = new PaneLayout { HostId = Gone, Files = true, OtherHostId = Web } },
-                new TabLayout { Root = new PaneLayout { HostId = Database, Files = true, OtherHostId = Gone } },
+                new TabLayout { Root = new PaneLayout { HostId = Gone, Files = true, OtherHostId = Web, Directory = "/gone", OtherDirectory = "/var/www" } },
+                new TabLayout { Root = new PaneLayout { HostId = Database, Files = true, OtherHostId = Gone, Directory = "/data", OtherDirectory = "/gone" } },
             ],
         };
 
@@ -145,5 +145,6 @@ public sealed class WorkspaceLayoutTests : TempDataDirectoryTest
         Assert.Equal(2, skipped);
         Assert.Equal((Web, true, null), (tabs[0].Root.HostId, tabs[0].Root.Files, tabs[0].Root.OtherHostId));
         Assert.Equal((Database, true, null), (tabs[1].Root.HostId, tabs[1].Root.Files, tabs[1].Root.OtherHostId));
+        Assert.Equal([("/var/www", null), ("/data", null)], tabs.Select(t => (t.Root.Directory, t.Root.OtherDirectory)));
     }
 }

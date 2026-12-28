@@ -89,6 +89,55 @@ public sealed class OwnShellTests(WindowFixture app)
         });
     }
 
+    [Fact]
+    public void TheShellChosenInSettings_IsTheOneThatOpens()
+    {
+        if (AppServices.LocalShells.Count == 0) return;
+
+        var own = new HostEntry { Name = "chosen " + Unique(), Kind = HostKind.Local, Address = "elio-no-such-program", OnlyInMenu = true };
+        With([own], window =>
+        {
+            string first = AppServices.LocalShells[0].Name;
+            HostListView list = window.View.HostList;
+            try
+            {
+                Assert.Equal(first, list.DefaultShell!.Name);
+
+                _ = window.View.ShowSettingsAsync();
+                window.Settle();
+                ComboBox choice = window.Find<ComboBox>("default-shell", window.Dialogs);
+                Assert.Equal([.. AppServices.LocalShells.Select(s => s.Name), own.Name], choice.ItemsSource!.Cast<string>());
+                Assert.Equal(0, choice.SelectedIndex);
+                choice.SelectedIndex = choice.ItemCount - 1;
+                Save(window);
+                Assert.Equal(own.Id, AppServices.Settings.DefaultShell);
+
+                Button button = window.Find<Button>("local-shell");
+                Assert.Equal(L.T("Open local shell: {0}", own.Name), ToolTip.GetTip(button));
+                window.Click(button);
+                window.Until(() => window.View.Workspace.Tabs.Count == 1, "the tab of the shell");
+                Assert.Same(own, Assert.Single(window.View.Workspace.Tabs[0].AllPanes).Host);
+                window.View.OpenLocalShell();
+                window.Until(() => window.View.Workspace.Tabs.Count == 2, "the second tab");
+                Assert.Same(own, Assert.Single(window.View.Workspace.Tabs[1].AllPanes).Host);
+
+                // One this computer does not have gives way to the first, and is not forgotten by saving the settings.
+                Guid elsewhere = Guid.NewGuid();
+                AppServices.Settings.DefaultShell = elsewhere;
+                Assert.Equal(first, list.DefaultShell!.Name);
+                _ = window.View.ShowSettingsAsync();
+                window.Settle();
+                Save(window);
+                Assert.Equal(elsewhere, AppServices.Settings.DefaultShell);
+            }
+            finally
+            {
+                AppServices.Settings.DefaultShell = null;
+                AppServices.SaveSettings();
+            }
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

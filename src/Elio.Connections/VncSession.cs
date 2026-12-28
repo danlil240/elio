@@ -151,9 +151,10 @@ public sealed class VncSession : IRdpSession
                 {
                     message = _reader.ReadByte();
                 }
-                catch (EndOfStreamException) when (_shown)
+                catch (EndOfStreamException) when (_shown && Volatile.Read(ref _failure) is null)
                 {
-                    // Between two messages this is how a server ends a session, since the protocol has no word for it.
+                    // Between two messages this is how a server ends a session, since the protocol has no word for it. A
+                    // connection that was given up on this side can look the same.
                     _completion.TrySetResult();
                     return;
                 }

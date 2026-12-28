@@ -757,6 +757,36 @@ public sealed class VncSessionTests
         Assert.IsType<TimeoutException>(await EndAsync(session));
     }, target => target with { Stall = TimeSpan.FromSeconds(3) });
 
+    // A connection that is closed on this side. Some systems tell whoever still reads from it that it is closed, and others
+    // that the server has sent everything, which is what a session ends with in order.
+    private sealed class EndsWithTheConnection(byte[] sent, System.Runtime.InteropServices.SafeHandle connection) : MemoryStream(sent)
+    {
+        public override int Read(Span<byte> buffer)
+        {
+            int read = base.Read(buffer);
+            while (read == 0 && !connection.IsClosed) Thread.Sleep(5);
+            return read;
+        }
+    }
+
+    [Fact]
+    public async Task AServerThatStopsReadingIsSaidToHaveStopped_HoweverTheConnectionIsSeenToEnd()
+    {
+        using var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var client = new TcpClient();
+        await client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint, VncStandIn.Patience);
+        using TcpClient silent = await listener.AcceptTcpClientAsync(VncStandIn.Patience);
+        var reader = new VncReader(new EndsWithTheConnection(Whole(40, 30, Red).Bytes, client.Client.SafeHandle));
+        await using var session = new VncSession(new VncTarget("127.0.0.1", 0) { Stall = TimeSpan.FromMilliseconds(300) }, client, reader, 40, 30, "desk");
+
+        session.Start();
+        await TakeAsync(session);
+        session.Text(LongText);
+
+        Assert.IsType<TimeoutException>(await EndAsync(session));
+    }
+
     [Fact]
     public Task AServerThatKeepsAskingAndNeverReadsEndsTheSessionInsteadOfFillingTheMemory() => RunAsync(async (visitor, session) =>
     {

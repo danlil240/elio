@@ -32,6 +32,12 @@ public sealed partial class NoOutsideServersTests
         "https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli\"",
     ];
 
+    // The name of a kind of document, which looks like an address. It is written into a file for macOS, and nobody asks there.
+    private static readonly string[] Names =
+    [
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd\"",
+    ];
+
     [Fact]
     public void WithNothingNamed_ThereIsNoServerForSyncSharingOrAiTools()
     {
@@ -102,7 +108,7 @@ public sealed partial class NoOutsideServersTests
             string code = File.ReadAllText(file);
             foreach (Match match in Address().Matches(code))
             {
-                if (Updates.Concat(Pages).Any(update => string.CompareOrdinal(code, match.Index, update, 0, update.Length) == 0)) continue;
+                if (Updates.Concat(Pages).Concat(Names).Any(update => string.CompareOrdinal(code, match.Index, update, 0, update.Length) == 0)) continue;
 
                 string host = match.Groups["host"].Value.ToLowerInvariant();
                 bool example = host.Split('.') is [.., "example", "com" or "net" or "org"];

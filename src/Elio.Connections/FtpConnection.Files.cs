@@ -95,7 +95,11 @@ public sealed partial class FtpConnection
     {
         if (_logins.Facts.Renames == false) return false;
 
-        long start = copying.Whole || source.Size < LeastToGoOnWith ? 0 : await FindStartAsync(line, source, part, cancellation).ConfigureAwait(false);
+        // If the server does not say that it is done with an earlier attempt, that one keeps its file and there is a new one.
+        bool done = await _logins.IsDoneWithAsync(part, cancellation).ConfigureAwait(false);
+        if (!done) await line.AskAsync("DELE " + part, cancellation).ConfigureAwait(false);
+
+        long start = !done || copying.Whole || source.Size < LeastToGoOnWith ? 0 : await FindStartAsync(line, source, part, cancellation).ConfigureAwait(false);
         copying.SetPosition(start);
         if (start > 0)
         {
@@ -139,6 +143,7 @@ public sealed partial class FtpConnection
     {
         bool began = false;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        line.Uploading = command[(command.IndexOf(' ') + 1)..];
         try
         {
             await line.TransferAsync(command, from: 0, sends: true, async data =>
@@ -155,10 +160,12 @@ public sealed partial class FtpConnection
                     offset += length;
                 }
             }, cancellation).ConfigureAwait(false);
+            line.Uploading = null;
             return null;
         }
         catch (FtpException refused) when (!began)
         {
+            line.Uploading = null;
             return refused;
         }
         finally

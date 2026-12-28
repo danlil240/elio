@@ -440,6 +440,13 @@ public sealed class SshTransport : ITerminalTransport
     /// <summary>Whether the server says that it is OpenSSH for Windows.</summary>
     internal static bool RunsWindows(BaseClient client) => client.ConnectionInfo.ServerVersion?.Contains("for_Windows", StringComparison.OrdinalIgnoreCase) == true;
 
+    /// <summary>
+    /// Which system the server runs, asked over the connection already open. Opening the channel waits for the server on
+    /// the thread that calls this, so it is not for the UI thread.
+    /// </summary>
+    public async Task<ServerSystem> ReadSystemAsync(CancellationToken cancellation) =>
+        RunsWindows(_chain.Last) ? ServerSystem.Windows : ServerSystems.Read(await AnswerOfAsync(ServerSystems.Command, 64 * 1024, cancellation).ConfigureAwait(false));
+
     private void OnConnectionError(object? sender, ExceptionEventArgs e)
     {
         _lost = true;

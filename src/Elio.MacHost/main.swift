@@ -3,6 +3,10 @@
 // It listens on this Mac alone (127.0.0.1), so the only way in from outside is a tunnel through SSH, and it asks
 // for the token Elio wrote into a file only this account can read. It quits when that one client leaves.
 //
+// With --login-window <folder> it runs at the login window, where macOS starts it as root because nobody is logged in.
+// What it is asked for is then a file in <folder>/in, and its port is written into <folder>/out. The script that sets
+// this up is in src/Elio.Connections/MacLoginWindow.cs.
+//
 // Every message, both ways: a length (4 bytes, big-endian, counting what follows), a type (1 byte), the body.
 //   to Elio:   1 size (width u16, height u16) · 2 frame (time µs u64, key u8, Annex B) · 3 allowed (screen u8,
 //              input u8) · 4 pong (u64) · 5 error (text) · 10 copied on the Mac (text)
@@ -12,6 +16,7 @@
 
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import CoreGraphics
 import CoreMedia
 import Foundation
@@ -21,8 +26,10 @@ import VideoToolbox
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
+var arguments = CommandLine.arguments
+
 func option(_ name: String) -> String? {
-    let all = CommandLine.arguments
+    let all = arguments
     guard let at = all.firstIndex(of: name), at + 1 < all.count else { return nil }
     return all[at + 1]
 }
@@ -41,6 +48,80 @@ extension Data {
         for index in 0..<MemoryLayout<T>.size { value = (value << 8) | T(truncatingIfNeeded: self[startIndex + offset + index]) }
         return value
     }
+}
+
+// MARK: - Being asked for at the login window
+
+// The accounts that may ask are administrators of this Mac, and the helper is root: it takes nothing from them but a
+// token and the size of the picture, and follows no link.
+final class Desk {
+    private let into: String
+    private let out: String
+    private var watcher: DispatchSourceTimer?
+    private(set) var portFile = ""
+
+    init(_ folder: String) {
+        into = folder + "/in"
+        out = folder + "/out"
+    }
+
+    private var waiting: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: into)) ?? []).sorted() }
+
+    // What is asked for: the token, and what else Elio says of the picture. Everything in the folder is taken away,
+    // because macOS starts the helper for as long as something is in there.
+    func take() -> (token: String, options: [String])? {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: out)) ?? [] where name.hasSuffix(".port") { unlink(out + "/" + name) }
+
+        var found: (String, [String])?
+        for name in waiting {
+            let path = into + "/" + name
+            let id = name.dropLast(6)
+            if found == nil, name.hasSuffix(".token"), !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }), let lines = read(path) {
+                found = (lines[0], lines[1].split(separator: " ").map(String.init))
+                portFile = "\(out)/\(id).port"
+            }
+
+            if unlink(path) != 0 { rmdir(path) }
+        }
+        return found
+    }
+
+    // Two whole lines. The file is there as soon as it is begun, so the rest of it is waited for.
+    private func read(_ path: String) -> [String]? {
+        let file = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard file >= 0 else { return nil }
+        defer { close(file) }
+        var about = stat()
+        guard fstat(file, &about) == 0, about.st_mode & S_IFMT == S_IFREG else { return nil }
+
+        for _ in 0..<20 {
+            var bytes = [UInt8](repeating: 0, count: 512)
+            let count = pread(file, &bytes, bytes.count, 0)
+            if count > 0, let text = String(bytes: bytes[0..<count], encoding: .utf8) {
+                let lines = text.components(separatedBy: "\n")
+                if lines.count >= 3 { return lines }
+            }
+            usleep(100_000)
+        }
+        return nil
+    }
+
+    // Whoever asks next gets the login window, and the one before is let go: it may be gone without anybody having
+    // noticed. On a queue of its own, so that it works whatever the others are doing.
+    func giveWay() {
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "sh.elio.desktop-host.desk"))
+        timer.schedule(deadline: .now() + 1, repeating: 0.5)
+        timer.setEventHandler {
+            if self.waiting.isEmpty { return }
+            print("quit: somebody else came")
+            self.leave()
+            _exit(0)
+        }
+        timer.resume()
+        watcher = timer
+    }
+
+    func leave() { unlink(portFile) }
 }
 
 // MARK: - The one client
@@ -315,14 +396,67 @@ final class Screen: NSObject, SCStreamOutput, SCStreamDelegate {
 
 // MARK: - The mouse and the keyboard
 
+// At the login window macOS drops the events a program makes, and making them from the state of the hardware never
+// returns. What it does take there are the calls from before there were events. Swift no longer shows them.
+private enum LoginWindow {
+    private typealias Mouse = @convention(c) (CGPoint, UInt32, UInt32, UInt32) -> Int32
+    private typealias Key = @convention(c) (UInt16, UInt16, UInt32) -> Int32
+    private static let library = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_NOW)
+    private static let postMouse = dlsym(library, "CGPostMouseEvent").map { unsafeBitCast($0, to: Mouse.self) }
+    private static let postKey = dlsym(library, "CGPostKeyboardEvent").map { unsafeBitCast($0, to: Key.self) }
+
+    static func mouse(_ at: CGPoint, _ down: Bool) { _ = postMouse?(at, 1, 1, down ? 1 : 0) }
+    static func key(_ code: UInt16, _ down: Bool) { _ = postKey?(0, code, down ? 1 : 0) }
+
+    // Letters go in as the keys they are on, for a keyboard of the layout that is chosen there now.
+    static func type(_ text: String) {
+        let keys = DispatchQueue.main.sync { layout() }
+        for character in text {
+            guard let (code, modifiers) = keys[character] else { continue }
+            for modifier in modifiers { key(modifier, true) }
+            key(code, true)
+            key(code, false)
+            for modifier in modifiers.reversed() { key(modifier, false) }
+        }
+    }
+
+    private static func layout() -> [Character: (UInt16, [UInt16])] {
+        var keys: [Character: (UInt16, [UInt16])] = ["\n": (36, []), "\r": (36, []), "\t": (48, [])]
+        guard let input = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let property = TISGetInputSourceProperty(input, kTISPropertyUnicodeKeyLayoutData) else { return keys }
+        let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+        data.withUnsafeBytes { bytes in
+            guard let table = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return }
+            let shift = UInt32(shiftKey >> 8), option = UInt32(optionKey >> 8)
+            for (state, modifiers) in [(0, []), (shift, [56]), (option, [58]), (shift | option, [56, 58])] as [(UInt32, [UInt16])] {
+                // Past these come the number pad and the keys that write nothing.
+                for code in UInt16(0)...50 {
+                    var dead: UInt32 = 0, length = 0
+                    var units = [UniChar](repeating: 0, count: 4)
+                    guard UCKeyTranslate(table, code, UInt16(kUCKeyActionDown), state, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, units.count, &length, &units) == noErr, length > 0 else { continue }
+                    let written = String(utf16CodeUnits: units, count: length)
+                    if written.count == 1, let character = written.first, keys[character] == nil { keys[character] = (code, modifiers) }
+                }
+            }
+        }
+        return keys
+    }
+}
+
 final class Input {
-    private let source = CGEventSource(stateID: .hidSystemState)
+    private let atLoginWindow: Bool
+    private let source: CGEventSource?
     private var position = CGPoint.zero
     private var buttons = Set<UInt8>()
     private var keys = Set<UInt16>()
     private var lastClick = Date.distantPast
     private var lastClickAt = CGPoint.zero
     private var clicks: Int64 = 1
+
+    init(atLoginWindow: Bool) {
+        self.atLoginWindow = atLoginWindow
+        source = atLoginWindow ? nil : CGEventSource(stateID: .hidSystemState)
+    }
 
     // From a place in the picture to one on the display, which macOS measures in points.
     private func point(_ x: UInt16, _ y: UInt16, _ width: Int, _ height: Int) -> CGPoint {
@@ -333,6 +467,7 @@ final class Input {
 
     func move(_ x: UInt16, _ y: UInt16, _ width: Int, _ height: Int) {
         position = point(x, y, width, height)
+        if atLoginWindow { return LoginWindow.mouse(position, buttons.contains(0)) }
         let type: CGEventType = buttons.contains(0) ? .leftMouseDragged : buttons.contains(1) ? .rightMouseDragged : buttons.isEmpty ? .mouseMoved : .otherMouseDragged
         let button: CGMouseButton = buttons.contains(1) ? .right : buttons.contains(2) ? .center : .left
         CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: position, mouseButton: button)?.post(tap: .cghidEventTap)
@@ -340,6 +475,7 @@ final class Input {
 
     func button(_ which: UInt8, _ down: Bool) {
         guard which < 3, down ? buttons.insert(which).inserted : buttons.remove(which) != nil else { return }
+        if atLoginWindow { return which == 0 ? LoginWindow.mouse(position, down) : () }
         if down {
             // macOS does not count clicks of events it is handed, so a double click has to be said to be one.
             let close = abs(position.x - lastClickAt.x) < 5 && abs(position.y - lastClickAt.y) < 5
@@ -356,6 +492,7 @@ final class Input {
     }
 
     func wheel(_ dx: Int16, _ dy: Int16) {
+        if atLoginWindow { return }
         CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0)?.post(tap: .cghidEventTap)
     }
 
@@ -370,12 +507,14 @@ final class Input {
 
     func key(_ code: UInt16, _ down: Bool) {
         if down { keys.insert(code) } else if keys.remove(code) == nil { return }
+        if atLoginWindow { return LoginWindow.key(code, down) }
         let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
         event?.flags = flags
         event?.post(tap: .cghidEventTap)
     }
 
     func text(_ text: String) {
+        if atLoginWindow { return LoginWindow.type(text) }
         for character in text {
             let units = Array(String(character).utf16)
             for down in [true, false] {
@@ -429,18 +568,32 @@ final class Clipboard {
 
 // MARK: - Start
 
-guard let tokenFile = option("--token-file"), let portFile = option("--port-file"),
-      let token = try? String(contentsOfFile: tokenFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-      token.utf8.count >= 16 else {
-    quit("--token-file (at least 16 characters) and --port-file are needed")
+let desk = option("--login-window").map(Desk.init)
+let portFile: String
+let token: String
+if let desk {
+    guard let asked = desk.take(), asked.token.utf8.count >= 16 else { quit("nobody asked") }
+    token = asked.token
+    portFile = desk.portFile
+    arguments += asked.options
+    desk.giveWay()
+} else {
+    guard let tokenFile = option("--token-file"), let file = option("--port-file"),
+          let written = try? String(contentsOfFile: tokenFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+          written.utf8.count >= 16 else {
+        quit("--token-file (at least 16 characters) and --port-file are needed")
+    }
+
+    // Used once: whoever starts the helper writes a new one.
+    try? FileManager.default.removeItem(atPath: tokenFile)
+    token = written
+    portFile = file
 }
 
-// Used once: whoever starts the helper writes a new one.
-try? FileManager.default.removeItem(atPath: tokenFile)
-
 let queue = DispatchQueue(label: "sh.elio.desktop-host", qos: .userInteractive)
-let input = Input()
-let clipboard = Clipboard()
+let input = Input(atLoginWindow: desk != nil)
+// The login window has no clipboard.
+let clipboard = desk == nil ? Clipboard() : nil
 var link: Link?
 var screen: Screen?
 
@@ -451,7 +604,7 @@ func begin(_ client: Link) {
     var capturing = false
 
     DispatchQueue.main.async {
-        clipboard.watch { text in queue.async { client.send(10, Data(text.utf8)) } }
+        clipboard?.watch { text in queue.async { client.send(10, Data(text.utf8)) } }
     }
 
     // Looked at every second, so that Elio learns of a permission as soon as it is given.
@@ -533,7 +686,7 @@ do {
             case 9:
                 screen.arrived()
             case 10:
-                if let text = String(data: body, encoding: .utf8) { clipboard.put(text) }
+                if let text = String(data: body, encoding: .utf8) { clipboard?.put(text) }
             default:
                 break
             }
@@ -547,11 +700,17 @@ do {
         if link?.authorised != true { quit("nobody came") }
     }
 
-    atexit { input.releaseAll() }
+    atexit {
+        desk?.leave()
+        input.releaseAll()
+    }
 
-    // Asking is what puts the helper into the lists in System Settings, and shows macOS's own question.
-    if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
-    _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    // Asking is what puts the helper into the lists in System Settings, and shows macOS's own question. At the login
+    // window nobody could answer it.
+    if desk == nil {
+        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    }
 
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)

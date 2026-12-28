@@ -156,16 +156,6 @@ public sealed class XClipboardTests
     });
 
     [Fact]
-    public Task WhatIsCopiedRightAfterItWasOpenedIsNotMissed() => RunAsync(async (desktop, clipboard) =>
-    {
-        int copied = 0;
-        clipboard.Copied += () => Interlocked.Increment(ref copied);
-        desktop.Copy(XCopy.Of(("UTF8_STRING", "at once")));
-        await UntilAsync(() => Volatile.Read(ref copied) == 1, "word that something was copied");
-        Assert.Equal("at once", (await clipboard.ReadAsync(Patience))?.Text);
-    }, new XStandIn { Busy = TimeSpan.FromMilliseconds(100) });
-
-    [Fact]
     public Task WhatProgramsCopyIsRead() => RunAsync(async (desktop, clipboard) =>
     {
         int copied = 0;
@@ -216,6 +206,18 @@ public sealed class XClipboardTests
         Assert.Equal((1024, 700), await clipboard.ScreenSizeAsync());
         Assert.Equal(before, copied);
     });
+
+    [Fact]
+    public Task WhatIsCopiedRightAfterItWasOpenedIsNotMissed() => RunAsync(async (desktop, clipboard) =>
+    {
+        int copied = 0;
+        clipboard.Copied += () => Interlocked.Increment(ref copied);
+        desktop.Copy(XCopy.Of(("UTF8_STRING", "at once")));
+
+        // Word of it comes before the answer to what is asked after it.
+        await clipboard.ScreenSizeAsync();
+        Assert.Equal(1, Volatile.Read(ref copied));
+    }, new XStandIn { IsSlowToListen = true });
 
     [Fact]
     public Task WhatIsLongComesInPieces() => RunAsync(async (desktop, clipboard) =>

@@ -33,6 +33,7 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.ScrollbackLines),
         nameof(AppSettings.BackgroundOpacity),
         nameof(AppSettings.AiPanelWidth),
+        nameof(AppSettings.ServerListWidth),
         nameof(AppSettings.DownloadLimitKb),
         nameof(AppSettings.UploadLimitKb),
 
@@ -53,6 +54,7 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.McpHttpAllInterfaces),
         nameof(AppSettings.McpRelayEnabled),
         nameof(AppSettings.McpRelayServer),
+        nameof(AppSettings.DefaultShell),
         nameof(AppSettings.KeepShellsRunning),
         nameof(AppSettings.SeedSuggestionsFromShellHistory),
         nameof(AppSettings.ProgramsMayCopy),
@@ -69,6 +71,7 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.LockApp),
         nameof(AppSettings.KeepEarlierStates),
         nameof(AppSettings.ConfirmClose),
+        nameof(AppSettings.CloseWhenShellEnds),
         nameof(AppSettings.RestoreSessions),
         nameof(AppSettings.KeepConnectionsInBackground),
         nameof(AppSettings.SystemNotifications),
@@ -102,6 +105,7 @@ public sealed class SyncedSettingsTests
         HighlightUnknownCommands = true,
         EditorWrap = true,
         HideHiddenFiles = true,
+        CopyFilesWithF5 = true,
         Highlights = [new HighlightRule { Color = 0xff5555, Pattern = "error|failed" }, new HighlightRule { Color = 0x8050fa7b, Pattern = @"\bok\b  twice spaced" }],
     };
 

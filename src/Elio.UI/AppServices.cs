@@ -405,7 +405,13 @@ public static class AppServices
         if (OpenViews.All.Any(view => view.TabsToCome)) return;
 
         var layout = new SessionLayout { Window = OpenViews.Windows.LastOrDefault()?.Place };
-        foreach (WorkspaceView workspace in WorkspaceView.All) layout.Tabs.AddRange(workspace.ExportTabs());
+        WorkspaceView? inFront = OpenViews.Front?.Workspace;
+        foreach (WorkspaceView workspace in WorkspaceView.All)
+        {
+            if (workspace == inFront) layout.ActiveTab = layout.Tabs.Count + workspace.CurrentIndex;
+            layout.Tabs.AddRange(workspace.ExportTabs());
+        }
+
         layout.ServersHidden = OpenViews.Windows.LastOrDefault()?.View.HostList.IsVisible == false;
         LayoutStore.Save(layout);
     }

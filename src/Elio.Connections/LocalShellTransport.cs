@@ -30,6 +30,7 @@ internal interface IPty : IDisposable
 /// <remarks>
 /// The program is started directly on a pseudo terminal with nothing in between, so nothing of ours
 /// (a job, a sandbox, an inherited handle) restricts what it can do. That is what keeps `sudo` working.
+/// On macOS a shell opens the terminal first and then becomes the program.
 /// </remarks>
 public sealed class LocalShellTransport : ITerminalTransport
 {
@@ -571,6 +572,9 @@ internal sealed unsafe partial class UnixPty : IPty
     private const short SetSigMask = 0x08;
     private const int OpaqueSize = 1024;
 
+    // Opens the terminal named first and becomes the program named after it, under the same process number.
+    private const string OnItsTerminal = "exec <>\"$0\" >&0 2>&1 && exec \"$@\"";
+
     private static readonly bool Mac = OperatingSystem.IsMacOS();
     private static readonly Lock NameGate = new();
 
@@ -624,7 +628,10 @@ internal sealed unsafe partial class UnixPty : IPty
             Check(posix_spawn_file_actions_init(actions));
             actionsReady = true;
 
-            // The new session's leader opening the terminal is what makes it that session's terminal.
+            // The new session's leader opening the terminal is what makes it that session's terminal. macOS opens it
+            // before there is a new session, so it would be nobody's: Ctrl+C would stop nothing, and what runs in the
+            // shell would outlive it. There it is opened once more, by a shell that then becomes the program.
+            if (Mac) words = ["/bin/sh", "-c", OnItsTerminal, slave, Locate(words[0]), .. words.Skip(1)];
             Check(posix_spawn_file_actions_addopen(actions, 0, slave, ReadWrite, 0));
             Check(posix_spawn_file_actions_adddup2(actions, 0, 1));
             Check(posix_spawn_file_actions_adddup2(actions, 0, 2));
@@ -672,6 +679,20 @@ internal sealed unsafe partial class UnixPty : IPty
             if (wake[0] >= 0) close(wake[0]);
             if (wake[1] >= 0) close(wake[1]);
         }
+    }
+
+    // A program that is not there has to be found out before the shell is started, which would say so in the terminal only.
+    private static string Locate(string program)
+    {
+        const UnixFileMode Runs = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        IEnumerable<string> places = program.Contains('/')
+            ? [program]
+            : (Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin").Split(':', StringSplitOptions.RemoveEmptyEntries).Select(folder => Path.Combine(folder, program));
+        foreach (string place in places)
+            if (File.Exists(place) && (File.GetUnixFileMode(place) & Runs) != 0) return Path.GetFullPath(place);
+
+        const int NoSuchFile = 2;
+        throw new IOException($"{program}: {new Win32Exception(NoSuchFile).Message}");
     }
 
     private static void TryChangeDirectory(void* actions, string directory)

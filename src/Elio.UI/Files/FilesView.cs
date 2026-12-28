@@ -69,6 +69,9 @@ public sealed class FilesView : UserControl
 
     // Downloads that go to this computer's side of another file pane, and which panel that is.
     private readonly Dictionary<TransferJob, FilePanel> _elsewhere = [];
+
+    // Jobs whose originals go once everything has arrived, with the side they are on.
+    private readonly Dictionary<TransferJob, (FilePanel Side, IReadOnlyList<FileRow> Rows)> _moves = [];
     private readonly Border _overlay = new() { Background = ElioColors.Elevated, IsVisible = false, Tag = "files-overlay" };
     private readonly string _serverName;
     private readonly string? _otherName;
@@ -126,11 +129,11 @@ public sealed class FilesView : UserControl
             Local.FirstFolder = FrequentFolders.Shared.LastBeside(beside);
             Local.WentTo += folder => FrequentFolders.Shared.OpenBeside(beside, folder);
 
-            Local.TransferRequested += rows => Upload(rows.Select(r => r.Path).ToList());
-            Remote.TransferRequested += Download;
+            Local.TransferRequested += rows => Upload(rows.Select(r => r.Path).ToList(), Remote.CurrentPath);
+            Remote.TransferRequested += rows => Download(rows, Local.CurrentPath);
             Local.RowsDropped += Download;
-            Remote.RowsDropped += rows => Upload(rows.Select(r => r.Path).ToList());
-            Remote.RowsWantedElsewhere += (rows, target) => DownloadTo(target, rows, TransferServer.First);
+            Remote.RowsDropped += (rows, folder) => Upload(rows.Select(r => r.Path).ToList(), folder);
+            Remote.RowsWantedElsewhere += (rows, target, folder) => DownloadTo(target, folder, rows, TransferServer.First);
             Remote.PathsDropped += Upload;
             Transfers = new TransferListView(Queue, dialogs);
         }
@@ -143,15 +146,15 @@ public sealed class FilesView : UserControl
             Local.Counterpart = Remote;
             Remote.Counterpart = Local;
 
-            Local.TransferRequested += rows => Copy(rows, TransferServer.Second);
-            Remote.TransferRequested += rows => Copy(rows, TransferServer.First);
-            Local.RowsDropped += rows => Receive(rows, TransferServer.Second);
-            Remote.RowsDropped += rows => Receive(rows, TransferServer.First);
-            Local.RowsWantedElsewhere += (rows, target) => DownloadTo(target, rows, TransferServer.Second);
-            Remote.RowsWantedElsewhere += (rows, target) => DownloadTo(target, rows, TransferServer.First);
-            Local.PathsDropped += paths =>
+            Local.TransferRequested += rows => Copy(rows, TransferServer.Second, Remote.CurrentPath);
+            Remote.TransferRequested += rows => Copy(rows, TransferServer.First, Local.CurrentPath);
+            Local.RowsDropped += (rows, folder) => Receive(rows, TransferServer.Second, folder);
+            Remote.RowsDropped += (rows, folder) => Receive(rows, TransferServer.First, folder);
+            Local.RowsWantedElsewhere += (rows, target, folder) => DownloadTo(target, folder, rows, TransferServer.Second);
+            Remote.RowsWantedElsewhere += (rows, target, folder) => DownloadTo(target, folder, rows, TransferServer.First);
+            Local.PathsDropped += (paths, folder) =>
             {
-                if (Local.CurrentPath.Length > 0) Queue.Upload(paths, Local.CurrentPath, TransferServer.Second);
+                if (folder.Length > 0) Queue.Upload(paths, folder, TransferServer.Second);
             };
             Remote.PathsDropped += Upload;
             Local.EditRequested += row => _ = EditAsync(row, _browseOther);
@@ -159,12 +162,17 @@ public sealed class FilesView : UserControl
             Transfers = new TransferListView(Queue, server.Name, other.Name, dialogs);
         }
 
+        // A server's files begin where they were the last time, as this computer's do, unless whoever opens them knows better.
+        Remote.FirstFolder = FrequentFolders.Shared.Last(KeyOf(server));
+        if (other is not null) Local.FirstFolder = FrequentFolders.Shared.Last(KeyOf(other));
+
         _lastUsed = Remote;
         Queue.Changed += () => Dispatcher.UIThread.Post(RefreshFinishedTargets);
 
         foreach (FilePanel panel in new[] { Local, Remote })
         {
             FilePanel side = panel;
+            side.MoveRequested += rows => _ = MoveAcrossAsync(side, rows);
             side.PreviewRequested += row => _ = PreviewAsync(side, row);
             side.EditorRequested += row => _ = OpenEditorAsync(side, row);
             side.CompareMenuRequested += ShowCompareMenu;
@@ -313,36 +321,82 @@ public sealed class FilesView : UserControl
     }
 
     // A panel that never listed a folder has no path, and an empty one would be taken for the top of the disk.
-    public void Upload(IReadOnlyList<string> localPaths)
+    private void Upload(IReadOnlyList<string> localPaths, string folder)
     {
-        if (Remote.CurrentPath.Length > 0) Queue.Upload(localPaths, Remote.CurrentPath);
+        if (folder.Length > 0) Queue.Upload(localPaths, folder);
     }
 
-    public void Download(IReadOnlyList<FileRow> rows)
+    private void Download(IReadOnlyList<FileRow> rows, string folder)
     {
-        if (Local.CurrentPath.Length > 0) Queue.Download(rows.Select(r => r.Remote!).ToList(), Local.CurrentPath);
+        if (folder.Length > 0) Queue.Download(rows.Select(r => r.Remote!).ToList(), folder);
     }
 
     // The panel belongs to another file pane, whose own transfers know only the server of that one.
-    private void DownloadTo(FilePanel target, IReadOnlyList<FileRow> rows, TransferServer from)
+    private void DownloadTo(FilePanel target, string folder, IReadOnlyList<FileRow> rows, TransferServer from)
     {
-        if (target.CurrentPath.Length == 0) return;
-        _elsewhere[Queue.Download(rows.Select(r => r.Remote!).ToList(), target.CurrentPath, from)] = target;
+        if (folder.Length == 0) return;
+        _elsewhere[Queue.Download(rows.Select(r => r.Remote!).ToList(), folder, from)] = target;
     }
 
-    /// <summary>Copies rows of one server's panel into the folder the other server's panel shows.</summary>
-    public void Copy(IReadOnlyList<FileRow> rows, TransferServer from)
+    // Copies rows of one server's panel into a folder of the other server.
+    private void Copy(IReadOnlyList<FileRow> rows, TransferServer from, string folder)
     {
-        string target = (from == TransferServer.First ? Local : Remote).CurrentPath;
-        if (target.Length > 0) Queue.Copy(rows.Select(r => r.Remote!).ToList(), target, from);
+        if (folder.Length > 0) Queue.Copy(rows.Select(r => r.Remote!).ToList(), folder, from);
     }
 
     // What lands on a server's panel comes from the server opposite, or from this computer's side of another file pane.
-    private void Receive(IReadOnlyList<FileRow> rows, TransferServer on)
+    private void Receive(IReadOnlyList<FileRow> rows, TransferServer on, string folder)
     {
-        if (rows[0].Remote is null && PanelOf(on).CurrentPath.Length == 0) return;
-        if (rows[0].Remote is null) Queue.Upload(rows.Select(r => r.Path).ToList(), PanelOf(on).CurrentPath, on);
-        else Copy(rows, on == TransferServer.First ? TransferServer.Second : TransferServer.First);
+        if (rows[0].Remote is not null) Copy(rows, on == TransferServer.First ? TransferServer.Second : TransferServer.First, folder);
+        else if (folder.Length > 0) Queue.Upload(rows.Select(r => r.Path).ToList(), folder, on);
+    }
+
+    private async Task MoveAcrossAsync(FilePanel side, IReadOnlyList<FileRow> rows)
+    {
+        string target = (side == Local ? Remote : Local).CurrentPath;
+        if (target.Length == 0) return;
+
+        if (!await _dialogs.ConfirmAsync(
+            L.T("Move to the other side"),
+            L.T("{0} will be moved to {1}. What is here is deleted once everything has arrived.", FilePanel.What(rows), target),
+            L.T("Move"),
+            enterAgrees: true))
+        {
+            return;
+        }
+
+        TransferJob job = !side.Source.IsRemote ? Queue.Upload(rows.Select(r => r.Path).ToList(), target, toMove: true)
+            : BetweenServers ? Queue.Copy(rows.Select(r => r.Remote!).ToList(), target, side == Remote ? TransferServer.First : TransferServer.Second, toMove: true)
+            : Queue.Download(rows.Select(r => r.Remote!).ToList(), target, toMove: true);
+        _moves[job] = (side, rows);
+        FinishMoves();
+    }
+
+    // One that did not get everything across keeps the originals. It can be tried again, and is looked at once more then.
+    private void FinishMoves()
+    {
+        IReadOnlyList<TransferJob> jobs = Queue.Jobs;
+        foreach (TransferJob job in _moves.Keys.Where(j => j.State == TransferState.Completed || !jobs.Contains(j)).ToList())
+        {
+            _moves.Remove(job, out var move);
+            if (job.State == TransferState.Completed) _ = RemoveOriginalsAsync(job, move.Side, move.Rows);
+        }
+    }
+
+    private async Task RemoveOriginalsAsync(TransferJob job, FilePanel side, IReadOnlyList<FileRow> rows)
+    {
+        string? why;
+        try
+        {
+            why = await MovedFiles.RemoveOriginalsAsync(job, rows, side.Source, (side == Local ? Remote : Local).Source, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            why = ErrorText.Of(ex);
+        }
+
+        await side.RefreshAsync(searchSubfolders: false);
+        if (why is not null) side.ShowError(why);
     }
 
     private FilePanel PanelOf(TransferServer server) => server == TransferServer.First ? Remote : Local;
@@ -352,6 +406,7 @@ public sealed class FilesView : UserControl
 
     private void RefreshFinishedTargets()
     {
+        FinishMoves();
         foreach (TransferJob job in Queue.Jobs.Where(j => j.IsFinished && _refreshed.Add(j)))
         {
             FilePanel target = _elsewhere.Remove(job, out FilePanel? other) ? other : job.Kind == TransferKind.Download ? Local : PanelOf(job.TargetServer);

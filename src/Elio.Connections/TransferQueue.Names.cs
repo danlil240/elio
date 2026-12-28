@@ -82,6 +82,7 @@ public sealed partial class TransferQueue
                 ? await place.HasFile(target).ConfigureAwait(false)
                 : existing.TryGetValue(GivenName.Folded(name), out string? listed) && (listed == name || await place.Exists(target).ConfigureAwait(false));
             if (exists && !await queue.ShouldCopyAsync(job, target, cancellation).ConfigureAwait(false)) return null;
+            if (exists) job.AddReplaced(target);
 
             if (before is null && given is null) Give(folder, name, source);
             return PathOf(folder, name);

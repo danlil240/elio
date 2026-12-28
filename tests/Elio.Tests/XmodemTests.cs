@@ -30,12 +30,13 @@ public sealed class XmodemTests
         Unheard = TimeSpan.FromMilliseconds(25),
     };
 
-    // For tests in which the receiver has to miss something and ask again.
+    // For tests in which the receiver has to miss something and ask again. Its waits are long enough not to run out by
+    // accident as well: a busy Mac took longer than 150 ms over a block, and then more went wrong than the test was about.
     private static readonly ModemLimits Hasty = new()
     {
         Answer = TimeSpan.FromSeconds(10),
-        Invitation = TimeSpan.FromMilliseconds(80),
-        Block = TimeSpan.FromMilliseconds(150),
+        Invitation = TimeSpan.FromMilliseconds(500),
+        Block = TimeSpan.FromMilliseconds(500),
         Gap = TimeSpan.FromMilliseconds(80),
         Quiet = TimeSpan.FromMilliseconds(25),
         Unheard = TimeSpan.FromMilliseconds(25),
@@ -1166,6 +1167,30 @@ public sealed class XmodemTests
         Assert.Equal(Bytes(Eot), await TellAsync(transfer, outbox, [Ack], 1));
         await transfer.ReceiveAsync([Ack], CancellationToken.None);
 
+        Assert.Null(await EndedAsync(run, host));
+    }
+
+    // A receiver asks again when a block is long on its way, and the block is sent again for that. Then both arrive and
+    // both are answered. The second answer is not one to the block that comes next.
+    [Theory]
+    [InlineData(ModemProtocol.Xmodem)]
+    [InlineData(ModemProtocol.Ymodem)]
+    public async Task Sender_WhoseBlockIsAnsweredTwice_DoesNotTakeThatForTheNextOne(ModemProtocol protocol)
+    {
+        byte[] content = Content(300);
+        var (transfer, outbox, host, run) = Sending(protocol, [InMemory("a.bin", content)], Patient);
+
+        // Ymodem's first block is the one that announces the file, and the receiver asks for the file itself after it.
+        bool announces = protocol == ModemProtocol.Ymodem;
+        byte[] first = await TellAsync(transfer, outbox, Bytes(WantCrc), 133);
+        Assert.Equal(announces ? 0 : 1, first[1]);
+        Assert.Equal(first, await TellAsync(transfer, outbox, Bytes(WantCrc), 133));
+
+        byte[] second = Block(announces ? 1 : 2, announces ? content[..128] : content[128..256]);
+        Assert.Equal(second, await TellAsync(transfer, outbox, announces ? Bytes(Ack, WantCrc, Ack, WantCrc) : Bytes(Ack, Ack), 133));
+        Assert.Equal(second, await TellAsync(transfer, outbox, Bytes(Nak), 133));
+
+        transfer.Cancel();
         Assert.Null(await EndedAsync(run, host));
     }
 

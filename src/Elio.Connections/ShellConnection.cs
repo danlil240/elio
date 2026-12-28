@@ -472,6 +472,24 @@ public sealed class ShellConnection : IDisposable
         return path is { Length: <= MostPathLength } && path[0] == '/' && !path.Any(char.IsControl) ? path : null;
     }
 
+    /// <summary>
+    /// Whether a shell waits for commands in the terminal whose connection this works over. It does not while it is still
+    /// busy with the login, nor while another program is in front. Null where the server cannot tell, as with
+    /// <see cref="FolderOfTerminalAsync"/>.
+    /// </summary>
+    public async Task<bool?> DoesShellWaitAsync(CancellationToken cancellation)
+    {
+        // Not opened first, which tries whether any file name can be given to the login shell. fish does not pass that, but
+        // it can be asked this, where nothing has to be given to it.
+        Ran ran = await ExecuteAsync(ShellCommandLine.Plain(ShellScripts.ShellWaits), Feed.Nothing, null, MostAnswerBytes, cancellation).ConfigureAwait(false);
+        return ran is not { Started: true } ? null : ran.ExitCode switch
+        {
+            0 => true,
+            ShellExit.NotWaiting => false,
+            _ => null,
+        };
+    }
+
     /// <summary>Makes an empty file. Fails if the name is taken.</summary>
     public Task CreateFileAsync(string path, CancellationToken cancellation) =>
         DoAsync(ShellScripts.MakeFile, [ShellPath.CheckedBelowRoot(path)], cancellation);

@@ -87,6 +87,8 @@ jobs:
             docker exec "$server" sed -i 's/^AllowTcpForwarding no/AllowTcpForwarding yes/' /config/sshd/sshd_config
           done
           docker exec "$CERTIFIED" sh -c "echo 'HostCertificate /config/ssh_host_keys/ssh_host_ed25519_key-cert.pub' >> /config/sshd/sshd_config"
+          # Other shells that people log in with. A test that needs one of them does nothing where it is missing.
+          docker exec "$SSHD" apk add --no-cache zsh fish dash mksh
           docker restart "$SSHD" "$CERTIFIED"
           wait_for 2222
           wait_for 2223
@@ -118,7 +120,7 @@ jobs:
       - name: Run the tests that need a server
         run: >-
           dotnet test tests/Elio.Tests -c Release --no-build --logger "console;verbosity=normal" --filter
-          "FullyQualifiedName~Sshd|FullyQualifiedName~McpServerTests|FullyQualifiedName~ServerStatusTests|FullyQualifiedName~SshConnectionPoolTests|FullyQualifiedName~VncServerTests|FullyQualifiedName~AiPanelTests|FullyQualifiedName~FollowTerminalTests|FullyQualifiedName~PasteIntoTerminalTests|FullyQualifiedName~SshCommandConnectionIntegrationTests"
+          "FullyQualifiedName~Sshd|FullyQualifiedName~McpServerTests|FullyQualifiedName~ServerStatusTests|FullyQualifiedName~SshConnectionPoolTests|FullyQualifiedName~VncServerTests|FullyQualifiedName~AiPanelTests|FullyQualifiedName~FollowTerminalTests|FullyQualifiedName~PasteIntoTerminalTests|FullyQualifiedName~RememberedFolderTests|FullyQualifiedName~SshCommandConnectionIntegrationTests"
         env:
           ELIO_TEST_SSHD: 127.0.0.1:2222:elio:elio-integration-password
           ELIO_TEST_SSHD_FORWARDING: "1"

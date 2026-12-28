@@ -82,6 +82,24 @@ internal sealed class GreetingServer : IDisposable
         return heard.ToString();
     }
 
+    /// <summary>Ends every connection the way a server does whose shell is over.</summary>
+    public void End()
+    {
+        lock (_connections)
+        {
+            foreach (TcpClient connection in _connections)
+            {
+                // Closing with something unread would look like a break to the other side.
+                byte[] unread = new byte[connection.Available];
+                if (unread.Length > 0) connection.GetStream().ReadExactly(unread);
+                connection.Client.Shutdown(SocketShutdown.Send);
+                connection.Dispose();
+            }
+
+            _connections.Clear();
+        }
+    }
+
     /// <summary>Ends every connection the way a broken network does, without the goodbye a server says.</summary>
     public void Break()
     {

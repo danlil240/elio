@@ -55,6 +55,9 @@ public sealed class MacScreenSession : IRdpSession
     /// <summary>Raised off the UI thread with text that was copied on the Mac.</summary>
     public event Action<string>? ClipboardReceived;
 
+    /// <summary>Whether this is the login window, which goes when somebody logs in.</summary>
+    public bool AtLoginWindow => _link.AtLoginWindow;
+
     /// <summary>The account's home folder on the Mac.</summary>
     public string Home => _link.Home;
 
