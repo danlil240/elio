@@ -7,11 +7,14 @@ using Renci.SshNet;
 namespace Elio.Connections;
 
 /// <summary>A running helper and the way to it. Disposing it takes the tunnel down, which ends the helper.</summary>
-public sealed class MacScreenLink(Stream stream, string token, IDisposable carrier, string home = "") : IDisposable
+public sealed class MacScreenLink(Stream stream, string token, IDisposable carrier, string home = "", bool atLoginWindow = false) : IDisposable
 {
     public Stream Stream { get; } = stream;
     public string Token { get; } = token;
     public string Home { get; } = home;
+
+    /// <summary>Whether it shows the login window, which goes when somebody logs in.</summary>
+    public bool AtLoginWindow { get; } = atLoginWindow;
 
     public void Dispose()
     {
@@ -23,11 +26,13 @@ public sealed class MacScreenLink(Stream stream, string token, IDisposable carri
 /// <summary>
 /// Puts Elio's screen helper on a Mac over SSH, starts it in the session on the Mac's screen and tunnels to it.
 /// The helper listens on the Mac alone and wants a token written into a folder only this account can read.
+/// Where nobody is logged in, the one that <see cref="MacLoginWindow"/> set up is asked for instead.
 /// </summary>
 public static class MacScreenLauncher
 {
     private const string Folder = "Library/Application Support/Elio/desktop-host";
-    private const string App = "Elio Desktop Host.app";
+    internal const string App = "Elio Desktop Host.app";
+    private const string LoginWindow = "elio:login-window", NotSetUp = "elio:not-set-up", SomebodyElse = "elio:somebody-else";
 
     private static readonly Lazy<byte[]?> Embedded = new(() =>
     {
@@ -74,12 +79,47 @@ public static class MacScreenLauncher
                   rm -rf "{App}" && /usr/bin/ditto -x -k helper.zip . && rm helper.zip && printf %s {version} > version || exit 5
                 fi
                 R="$D/run/{id}"
-                /usr/bin/open -n --stdout "$R.log" --stderr "$R.log" "$D/{App}" --args --token-file "$R.token" --port-file "$R.port"{Options(wish)} || exit 6
+                P="$R.port"
                 i=0
-                while [ ! -s "$R.port" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
-                if [ -s "$R.port" ]; then cat "$R.port"; else cat "$R.log" 2>/dev/null; fi
-                rm -f "$R.port" "$R.log"
+                until /usr/bin/open -n --stdout "$R.log" --stderr "$R.log" "$D/{App}" --args --token-file "$R.token" --port-file "$P"{Options(wish)} 2> "$R.open"; do
+                  W="$(stat -f %Su /dev/console)"
+                  if [ "$W" = root ]; then
+                    L="{MacLoginWindow.Folder}"
+                    if [ "$(cat "$L/format" 2>/dev/null)" != {MacLoginWindow.Format} ] || [ ! -w "$L/in" ]; then
+                      echo {NotSetUp}
+                      rm -f "$R.token" "$R.open"
+                      exit 0
+                    fi
+                    echo {LoginWindow}
+                    P="$L/out/{id}.port"
+                    umask 077
+                    printf "%s\n%s\n" "$(cat "$R.token")" "{Options(wish)}" > "$L/in/{id}.token"
+                    break
+                  fi
+                  if [ "$W" != "$(id -un)" ]; then
+                    echo {SomebodyElse}
+                    rm -f "$R.token" "$R.open"
+                    exit 0
+                  fi
+                  # Somebody has just logged in, and the desktop is still on its way.
+                  i=$((i+1))
+                  if [ $i -ge 15 ]; then
+                    cat "$R.open" >&2
+                    rm -f "$R.token" "$R.open"
+                    exit 6
+                  fi
+                  sleep 1
+                done
+                i=0
+                while [ ! -s "$P" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+                if [ -s "$P" ]; then cat "$P"; else cat "$R.log" 2>/dev/null || tail -n 5 "$L/out/log"; fi
+                rm -f "$R.port" "$R.log" "$R.token" "$R.open"
                 """, cancellation).ConfigureAwait(false);
+
+            if (said.Contains(NotSetUp, StringComparison.Ordinal)) throw new MacLoginWindowException();
+            if (said.Contains(SomebodyElse, StringComparison.Ordinal))
+                throw new InvalidOperationException(L.T("Another account is logged in on the Mac's screen. Its screen can be opened with the login of that account."));
+            bool atLoginWindow = said.Contains(LoginWindow, StringComparison.Ordinal);
 
             // The port is the last thing said: a device sends what a command warns of along with what it answers.
             if (!int.TryParse(said.Trim().Split('\n')[^1].Trim(), out int port) || port is < 1 or > 65535) throw new InvalidOperationException(NotStarted(said));
@@ -90,7 +130,7 @@ public static class MacScreenLauncher
 
             client = new TcpClient { NoDelay = true };
             await client.ConnectAsync("127.0.0.1", (int)tunnel.BoundPort, cancellation).ConfigureAwait(false);
-            return new MacScreenLink(client.GetStream(), token, new Carrier(client, chain), home);
+            return new MacScreenLink(client.GetStream(), token, new Carrier(client, chain), home, atLoginWindow);
         }
         catch
         {
@@ -98,6 +138,15 @@ public static class MacScreenLauncher
             chain.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Puts the helper into the account's own folder on the Mac, from where <see cref="MacLoginWindow"/> takes it. Gives its path in the home folder.</summary>
+    internal static async Task<string> SendForLoginWindowAsync(SshChain chain, byte[] helper, CancellationToken cancellation)
+    {
+        await RunAsync(chain, $"""[ "$(uname -s)" = Darwin ] || exit 3; mkdir -p "$HOME/{Folder}/run" && chmod 700 "$HOME/{Folder}" "$HOME/{Folder}/run" """, cancellation).ConfigureAwait(false);
+        string path = $"{Folder}/run/{RandomNumberGenerator.GetHexString(12, lowercase: true)}.zip";
+        await UploadAsync(chain, helper, path, cancellation).ConfigureAwait(false);
+        return path;
     }
 
     internal static string Options(MacScreenWish wish) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
@@ -129,7 +178,7 @@ public static class MacScreenLauncher
     }
 
     private static string NotStarted(string said) =>
-        L.T("The helper did not start on the Mac. Someone has to be logged in on the Mac's screen.") + (said.Trim().Length > 0 ? "\n" + said.Trim() : string.Empty);
+        L.T("The helper did not start on the Mac.") + (said.Trim().Length > 0 ? "\n" + said.Trim() : string.Empty);
 
     private sealed class Carrier(TcpClient client, SshChain chain) : IDisposable
     {

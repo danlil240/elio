@@ -103,6 +103,13 @@ public sealed class FrequentFolders
         }
     }
 
+    /// <summary>The folder of a server that was opened last. Null if there was none yet.</summary>
+    public string? Last(string serverKey)
+    {
+        if (string.IsNullOrEmpty(serverKey)) return null;
+        lock (_gate) return Load().Servers.GetValueOrDefault(serverKey)?.MaxBy(e => e.LastUtc)?.Path;
+    }
+
     /// <summary>Notes which folder of this computer is open beside a server.</summary>
     public void OpenBeside(string serverKey, string path)
     {

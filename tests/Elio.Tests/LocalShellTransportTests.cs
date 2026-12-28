@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using Elio.Connections;
 
@@ -26,6 +29,59 @@ public sealed class LocalShellTransportTests
     public async Task AProgramThatEndsAtOnce_KeepsItsOutput()
     {
         for (int i = 0; i < 20; i++) Assert.Contains($"line-{i}", await OutputOfAsync(OperatingSystem.IsWindows() ? $"cmd.exe /d /c echo line-{i}" : $"echo line-{i}", 80, 25));
+    }
+
+    // ---- What only a terminal of the shell's own can do ---------------------------------------
+
+    // On a Mac the usual shell, which takes its terminal as it finds it. The sh there makes the terminal its own by itself.
+    private static LocalShellTransport StartShell(string script) =>
+        LocalShellTransport.StartProgram(OperatingSystem.IsMacOS() ? "/bin/zsh" : "/bin/sh", ["-c", script], 80, 25);
+
+    /// <summary>The terminal sends the signal, and only to programs whose terminal it is.</summary>
+    [UnixFact]
+    public async Task CtrlC_EndsWhatRunsInTheShell()
+    {
+        await using LocalShellTransport shell = StartShell("echo begun; sleep 20; echo went on");
+        await ReadUntilAsync(shell, "begun");
+
+        await shell.WriteAsync(new byte[] { 3 }, CancellationToken.None);
+
+        Assert.DoesNotContain("went on", await ReadUntilAsync(shell, "went on"), StringComparison.Ordinal);
+    }
+
+    [UnixFact]
+    public async Task WhatRunsInAShell_EndsWithIt()
+    {
+        int program;
+        await using (LocalShellTransport shell = StartShell("sleep 60 & echo \"number:$!;\"; wait"))
+            program = int.Parse(Regex.Match(await ReadUntilAsync(shell, ";"), @"number:(\d+);").Groups[1].Value, CultureInfo.InvariantCulture);
+
+        for (int i = 0; i < 100 && Runs(program); i++) await Task.Delay(100);
+        Assert.False(Runs(program), "It still runs after its terminal was closed.");
+    }
+
+    private static bool Runs(int program)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(program);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    // Everything up to that text, or up to the end if it does not come.
+    private static async Task<string> ReadUntilAsync(LocalShellTransport shell, string text)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var said = new StringBuilder();
+        byte[] buffer = new byte[4096];
+        int count;
+        while (!said.ToString().Contains(text, StringComparison.Ordinal) && (count = await shell.ReadAsync(buffer, limit.Token)) > 0) said.Append(Encoding.UTF8.GetString(buffer, 0, count));
+        return said.ToString();
     }
 
     // ---- A program with its arguments one by one ----------------------------------------------

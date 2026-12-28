@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using Elio.Connections;
 
 namespace Elio.Tests;
@@ -15,12 +16,20 @@ public sealed class ProcessTreeTests
 
     private static bool CanSeeProcesses => OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
 
-    // A shell kept waiting on its input, and one that is running a program for half a minute.
-    private static Process Start(bool busy)
+    // A shell at its prompt, in a terminal as Elio opens it.
+    private static LocalShellTransport StartAtPrompt()
+    {
+        LocalShellTransport shell = LocalShellTransport.Start(OperatingSystem.IsWindows() ? "cmd.exe /d /k" : "sh", 80, 25);
+        _ = TakeOutputAsync(shell);
+        return shell;
+    }
+
+    // One that is running a program for half a minute.
+    private static Process StartBusy()
     {
         ProcessStartInfo start = OperatingSystem.IsWindows()
-            ? new("cmd.exe", busy ? "/d /c \"ping -n 30 127.0.0.1 > NUL & rem\"" : "/d /k")
-            : new("sh", busy ? "-c \"sleep 30; :\"" : "-s");
+            ? new("cmd.exe", "/d /c \"ping -n 30 127.0.0.1 > NUL & rem\"")
+            : new("sh", "-c \"sleep 30; :\"");
         start.RedirectStandardInput = true;
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
@@ -69,24 +78,17 @@ public sealed class ProcessTreeTests
         Assert.Empty(ProcessTree.IdleShells([]));
 
     [Fact]
-    public void AShellWaitingAtItsPrompt_IsIdle_WhereProcessesCanBeSeen()
+    public async Task AShellWaitingAtItsPrompt_IsIdle_WhereProcessesCanBeSeen()
     {
-        Process shell = Start(busy: false);
-        try
-        {
-            if (CanSeeProcesses) Assert.True(Eventually(() => ProcessTree.IdleShells([shell.Id]).Contains(shell.Id)));
-            else Assert.Empty(ProcessTree.IdleShells([shell.Id]));
-        }
-        finally
-        {
-            End(shell);
-        }
+        await using LocalShellTransport shell = StartAtPrompt();
+        if (CanSeeProcesses) Assert.True(Eventually(() => ProcessTree.IdleShells([shell.ProcessId]).Contains(shell.ProcessId)));
+        else Assert.Empty(ProcessTree.IdleShells([shell.ProcessId]));
     }
 
     [Fact]
     public void AShellRunningAProgram_IsNotIdle()
     {
-        Process shell = Start(busy: true);
+        Process shell = StartBusy();
         try
         {
             Assert.True(Eventually(() => !ProcessTree.IdleShells([shell.Id]).Contains(shell.Id)));
@@ -121,16 +123,7 @@ public sealed class ProcessTreeTests
 
         string folder = Directory.CreateDirectory(Path.Combine(TestData.Root, Guid.NewGuid().ToString("N"))).FullName;
         await File.WriteAllTextAsync(Path.Combine(folder, "script.bat"), "@echo off\r\necho 1 > runs\r\n:again\r\nif not exist ends goto again\r\n");
-        LocalShellTransport shell;
-        try
-        {
-            shell = LocalShellTransport.Start(commandLine, 80, 25, folder);
-        }
-        catch (IOException) when (commandLine.StartsWith("pwsh", StringComparison.Ordinal))
-        {
-            // Unlike the other two, this one is not on every computer.
-            return;
-        }
+        if (StartIfThere(commandLine, folder) is not { } shell) return;
 
         await using (shell)
         {
@@ -140,6 +133,69 @@ public sealed class ProcessTreeTests
 
             await File.WriteAllTextAsync(Path.Combine(folder, "ends"), "1");
             Assert.True(Eventually(() => ProcessTree.IdleShells([shell.ProcessId]).Contains(shell.ProcessId)), "The shell is at its prompt again, but is not called idle.");
+        }
+    }
+
+    /// <summary>
+    /// A script may be held up for long in one read of a file or a pipe, on a slow network for example. That looks much
+    /// like a shell that reads its next line.
+    /// </summary>
+    [Theory]
+    [InlineData("powershell.exe")]
+    [InlineData("pwsh.exe")]
+    public async Task AShellOfWindowsHeldUpInARead_IsNotIdle(string program)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string name = "elio-test-" + Guid.NewGuid().ToString("N");
+        await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        string script = $"$p = New-Object IO.Pipes.NamedPipeClientStream '.', '{name}'; $p.Connect(); $p.ReadByte()";
+        if (StartIfThere($"{program} -NoLogo -NoProfile -NoExit -Command \"{script}\"") is not { } shell) return;
+
+        await using (shell)
+        {
+            _ = TakeOutputAsync(shell);
+            await pipe.WaitForConnectionAsync().WaitAsync(Patience);
+            for (int i = 0; i < 5; i++) Assert.Empty(ProcessTree.IdleShells([shell.ProcessId]));
+
+            pipe.WriteByte(1);
+            Assert.True(Eventually(() => ProcessTree.IdleShells([shell.ProcessId]).Contains(shell.ProcessId)), "The shell is at its prompt again, but is not called idle.");
+        }
+    }
+
+    /// <summary>
+    /// A script that writes has to wait while its console is busy, or while nobody takes the output. It waits for the
+    /// console then, as a shell at its prompt does.
+    /// </summary>
+    [Theory]
+    [InlineData(@"cmd.exe /d /k .\script.bat")]
+    [InlineData("powershell.exe -NoLogo -NoProfile -NoExit -Command \"Set-Content runs 1; while (1) { 'x' * 500 }\"")]
+    [InlineData("pwsh.exe -NoLogo -NoProfile -NoExit -Command \"Set-Content runs 1; while (1) { 'x' * 500 }\"")]
+    public async Task AShellOfWindowsWhoseOutputIsNotTaken_IsNotIdle(string commandLine)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string folder = Directory.CreateDirectory(Path.Combine(TestData.Root, Guid.NewGuid().ToString("N"))).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "script.bat"), "@echo off\r\necho 1 > runs\r\n:again\r\necho " + new string('x', 500) + "\r\ngoto again\r\n");
+        if (StartIfThere(commandLine, folder) is not { } shell) return;
+
+        await using (shell)
+        {
+            Assert.True(Eventually(() => File.Exists(Path.Combine(folder, "runs"))), "The script did not start.");
+            for (int i = 0; i < 5; i++) Assert.Empty(ProcessTree.IdleShells([shell.ProcessId]));
+        }
+    }
+
+    // Null where it is not on this computer. Of the shells here only pwsh does not come with Windows.
+    private static LocalShellTransport? StartIfThere(string commandLine, string? folder = null)
+    {
+        try
+        {
+            return LocalShellTransport.Start(commandLine, 80, 25, folder);
+        }
+        catch (IOException) when (commandLine.StartsWith("pwsh", StringComparison.Ordinal))
+        {
+            return null;
         }
     }
 
@@ -166,23 +222,22 @@ public sealed class ProcessTreeTests
     });
 
     [Fact]
-    public void EachShellIsAnsweredForOnItsOwn()
+    public async Task EachShellIsAnsweredForOnItsOwn()
     {
         if (!CanSeeProcesses) return;
 
-        Process waiting = Start(busy: false);
-        Process working = Start(busy: true);
+        await using LocalShellTransport waiting = StartAtPrompt();
+        Process working = StartBusy();
         try
         {
             Assert.True(Eventually(() =>
             {
-                HashSet<int> idle = ProcessTree.IdleShells([waiting.Id, working.Id]);
-                return idle.Contains(waiting.Id) && !idle.Contains(working.Id);
+                HashSet<int> idle = ProcessTree.IdleShells([waiting.ProcessId, working.Id]);
+                return idle.Contains(waiting.ProcessId) && !idle.Contains(working.Id);
             }));
         }
         finally
         {
-            End(waiting);
             End(working);
         }
     }

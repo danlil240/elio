@@ -73,6 +73,7 @@ public partial class WorkspaceView
                 return;
             }
 
+            ServerSystems.Shared.Learn(host, ServerSystem.Mac, AppServices.Library.Hosts);
             var session = new MacScreenSession(link, decoders) { Paused = _appInBackground };
             pane.Session = session;
             pane.View.Attach(session);
@@ -80,7 +81,18 @@ public partial class WorkspaceView
             if (!AppServices.MobileLayout) ShareClipboard(pane, session);
             session.Start();
             if (pane.Tab?.Active == pane) pane.View.Focus();
-            _ = WatchRdpAsync(pane, session, Offer);
+            var shown = System.Diagnostics.Stopwatch.StartNew();
+            _ = WatchRdpAsync(pane, session, message =>
+            {
+                // The login window goes when somebody logs in, and the desktop comes in its place. One that went right
+                // away did not end like that, and is not opened over and over.
+                if (session.AtLoginWindow && shown.Elapsed > TimeSpan.FromSeconds(5)) _ = pane.Owner.ConnectMacScreenAsync(pane, interactive: false);
+                else Offer(message);
+            });
+        }
+        catch (MacLoginWindowException nobody)
+        {
+            pane.ShowStatus(nobody.Message, L.T("Set up"), () => _ = pane.Owner.SetUpLoginWindowAsync(pane));
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -90,6 +102,55 @@ public partial class WorkspaceView
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Offer(L.T("Could not open: {0}", ErrorText.Of(ex)));
+        }
+    }
+
+    // sudo gets the password the server was logged in to with, and only where there is none or it was not accepted is the
+    // user asked, as when files are opened with sudo.
+    private async Task SetUpLoginWindowAsync(RdpPane pane)
+    {
+        HostEntry host = pane.Host;
+        void Offer(string message) => pane.ShowStatus(message, L.T("Try again"), () => _ = pane.Owner.SetUpLoginWindowAsync(pane));
+
+        var cancel = new CancellationTokenSource();
+        pane.ConnectCancel = cancel;
+        void Wait() => pane.ShowStatus(L.T("Setting up the helper on the Mac..."), L.T("Give up"), () => cancel.Cancel());
+
+        Wait();
+        try
+        {
+            string? given = null;
+            bool own = true;
+            while (true)
+            {
+                try
+                {
+                    await WithLoginChecksAsync(host, () => { }, static (_, _) => { }, async (path, policy) =>
+                    {
+                        await MacLoginWindow.InstallAsync(path, policy, given ?? (own ? path[^1].Password : null), cancel.Token);
+                        return true;
+                    }, cancel.Token);
+                    break;
+                }
+                catch (ShellFilesException refused) when (refused.Kind is ShellFailure.SudoPasswordNeeded or ShellFailure.SudoPasswordWrong)
+                {
+                    own = false;
+                    SecretAnswer? answer = await _dialogs.AskSecretAsync(L.T("Password for sudo on {0}", host.Name),
+                        $"{refused.Message} {L.T("This is the password of an administrator of the Mac. It is used this once and not saved.")}", offerRemember: false);
+                    cancel.Token.ThrowIfCancellationRequested();
+                    given = (answer ?? throw new OperationCanceledException()).Secret;
+                }
+            }
+
+            await ConnectMacScreenAsync(pane, interactive: true);
+        }
+        catch (OperationCanceledException)
+        {
+            if (pane.ConnectCancel == cancel) Offer(new MacLoginWindowException().Message);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (pane.ConnectCancel == cancel) Offer(ErrorText.Of(ex));
         }
     }
 

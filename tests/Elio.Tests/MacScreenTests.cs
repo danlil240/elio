@@ -212,6 +212,47 @@ public sealed class MacScreenTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void TheSetupForTheLoginWindow_TakesOnlyTheHelperElioCarries_AndGoesThroughOneShellIntoTheNext()
+    {
+        byte[] helper = [1, 2, 3];
+        string script = MacLoginWindow.Script(helper);
+        Assert.Contains("= 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81 ]", script);
+        Assert.DoesNotContain('\r', script);
+
+        // The script is an argument in single quotes, so nothing in there may end them.
+        foreach (bool withPassword in new[] { false, true })
+        {
+            string line = MacLoginWindow.CommandLine("Library/x.zip", script, withPassword);
+            Assert.Equal(2, line.Count(c => c == '\''));
+            Assert.Contains(withPassword ? "sudo -S -p \"\" /bin/sh" : "sudo -n /bin/sh", line);
+        }
+    }
+
+    [Fact]
+    public async Task TheSetupForTheLoginWindow_IsAScriptAShellCanRead()
+    {
+        if (OperatingSystem.IsWindows() || !File.Exists("/bin/sh")) return;
+
+        var start = new System.Diagnostics.ProcessStartInfo("/bin/sh", ["-n"]) { RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false };
+        using System.Diagnostics.Process shell = System.Diagnostics.Process.Start(start)!;
+        Task<string> said = shell.StandardError.ReadToEndAsync();
+        await shell.StandardInput.WriteAsync(MacLoginWindow.Script([1, 2, 3]));
+        shell.StandardInput.Close();
+        await shell.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(string.Empty, await said);
+        Assert.Equal(0, shell.ExitCode);
+    }
+
+    [Fact]
+    public void ALinkSaysWhetherItShowsTheLoginWindow()
+    {
+        using var usual = new MacScreenLink(new MemoryStream(), "token", new Nothing());
+        using var login = new MacScreenLink(new MemoryStream(), "token", new Nothing(), "/Users/me", atLoginWindow: true);
+        Assert.False(new MacScreenSession(usual, (_, _) => new Painter()).AtLoginWindow);
+        Assert.True(new MacScreenSession(login, (_, _) => new Painter()).AtLoginWindow);
+    }
+
+    [Fact]
     public void WhatADecoderHasToKnowFirst_IsFoundAheadOfAWholePicture()
     {
         byte[] sequence = [0, 0, 0, 1, 0x67, 1, 0, 0, 3], pictures = [0, 0, 0, 1, 0x68, 2], picture = [0, 0, 0, 1, 0x65, 3, 4, 5];

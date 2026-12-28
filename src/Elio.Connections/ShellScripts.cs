@@ -47,6 +47,7 @@ internal static class ShellExit
     public const int NotARegularFile = 77;
     public const int NotHandedOver = 78;
     public const int NotKnown = 79;
+    public const int NotWaiting = 80;
 }
 
 /// <summary>
@@ -128,34 +129,29 @@ internal static class ShellScripts
         "done\n" +
         "exit 72\n";
 
-    /// <summary>
-    /// Says which folder the terminal is in whose connection this runs on: that of the program in front there, or of the
-    /// shell when the program's cannot be seen, as after sudo. Says nothing when that is the folder $1, by whatever name.
-    /// </summary>
+    /// <summary>Finds the terminal whose connection this runs on: its shell, and what is shown in front there.</summary>
     /// <remarks>
-    /// <para>
     /// sshd starts this beside the shell, so the two have a parent in common. What tells the shell from the other commands
     /// on the connection is that it has a terminal. Where two terminals share one connection there are two such shells,
     /// and which is meant cannot be known here. All of it is read from /proc, so only Linux can say it.
-    /// </para>
-    /// <para>
-    /// In tmux what is in front is only a window onto shells that run elsewhere, and tmux is asked which one is shown.
-    /// GNU screen has the same between them and nothing to ask, so nothing is said there instead of a wrong folder.
-    /// </para>
     /// </remarks>
-    public const string FolderOfTerminal = Quiet +
+    private const string FindTerminal =
         "of() {\n" +
         "  s=; read -r s < \"/proc/$1/stat\" || return 1\n" +
         "  name=${s#*\"(\"}; name=${name%\")\"*}\n" + // a program may have brackets and spaces in its name
         "  set -- ${s##*\") \"}\n" +
-        "  parent=$2 session=$4 tty=$5 front=$6\n" +
+        "  state=$1 parent=$2 group=$3 session=$4 tty=$5 front=$6\n" +
+        "}\n" +
+        "below() {\n" + // more than those of $1 where the server keeps no list of them
+        "  kids= list=/proc/$1/task/$1/children\n" +
+        "  if [ -r \"$list\" ]; then read -r kids < \"$list\"; else for f in /proc/[0-9]*; do kids=\"$kids ${f#/proc/}\"; done; fi\n" +
         "}\n" +
         "of $$ || exit 79\n" +
         "own=$session\n" +
         "of \"$own\" || exit 79\n" +
         "for p in \"$own\" \"$parent\"; do\n" + // Dropbear runs commands in its own session, OpenSSH each in a new one
-        "  shell= kids= list=/proc/$p/task/$p/children\n" +
-        "  if [ -r \"$list\" ]; then read -r kids < \"$list\"; else for f in /proc/[0-9]*; do kids=\"$kids ${f#/proc/}\"; done; fi\n" +
+        "  shell=\n" +
+        "  below \"$p\"\n" +
         "  for k in $kids; do\n" +
         "    of \"$k\" && [ \"$parent\" = \"$p\" ] && [ \"$tty\" != 0 ] && [ \"$session\" != \"$own\" ] || continue\n" +
         "    [ -z \"$shell\" ] || exit 79\n" +
@@ -163,7 +159,69 @@ internal static class ShellScripts
         "  done\n" +
         "  [ -z \"$shell\" ] || break\n" +
         "done\n" +
-        "[ -n \"$shell\" ] || exit 79\n" +
+        "[ -n \"$shell\" ] || exit 79\n";
+
+    /// <summary>
+    /// Ends well if a shell waits for commands in the terminal whose connection this runs on, so that what is typed there
+    /// is taken as one. Says otherwise that it does not, or that this cannot be known here.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Being in front is not enough. A shell is that during its whole login, and what is typed then goes to whatever the
+    /// login turns into, which may be tmux with a program in it. So it has to be asleep, with nothing it started in front
+    /// beside it: what a profile runs is in the shell's own group. And its terminal has to be set the way shells set it
+    /// to read a command key by key and show it themselves, which they do at their prompt and nowhere else. That tells it
+    /// from a profile that asks something, and from a shell that has a <c>sleep</c> of its own and is in the middle of it.
+    /// </para>
+    /// <para>
+    /// dash has no line editor, so its terminal says nothing. But dash, BusyBox and the Korn shells read a script as they
+    /// go, and have its file open until they are through with it. The history, which some of them have open at the prompt
+    /// too, is open for more than reading. fish answers a question of its own configuration with the same editor as at the
+    /// prompt, and that is the one case that cannot be told.
+    /// </para>
+    /// <para>
+    /// A shell that was started to run a script or a command has that among its arguments, and what is typed there may go
+    /// to anything.
+    /// </para>
+    /// </remarks>
+    public const string ShellWaits = Quiet + FindTerminal +
+        "of \"$shown\" && [ \"$state\" = S ] || exit 80\n" +
+        "case $name in sh|bash|dash|ash|zsh|ksh|ksh93|mksh|fish|\"${SHELL##*/}\") ;; *) exit 80 ;; esac\n" +
+        "args=$(tr '\\0' '\\n' < \"/proc/$shown/cmdline\") || exit 80\n" +
+        "first=1\n" +
+        "while IFS= read -r a; do\n" +
+        "  if [ -n \"$first\" ]; then first=; continue; fi\n" +
+        "  case $a in -i|-l|-il|-li|--login|--interactive) ;; *) exit 80 ;; esac\n" +
+        "done <<END\n" +
+        "$args\n" +
+        "END\n" +
+        "t=$(readlink \"/proc/$shell/fd/0\")\n" +
+        "below \"$shown\"\n" +
+        "for k in $kids; do\n" +
+        "  of \"$k\" && [ \"$parent\" = \"$shown\" ] && [ \"$group\" = \"$shown\" ] && [ \"$state\" != Z ] || continue\n" +
+        "  i=$(readlink \"/proc/$k/fd/0\") && [ \"$i\" != \"$t\" ] || exit 80\n" + // one that does not read the terminal is not in the way
+        "done\n" +
+        "x=$(readlink \"/proc/$shown/exe\")\n" +
+        "x=${x##*/}\n" +
+        "case $x in dash*|busybox*|*ksh*)\n" +
+        "  for f in \"/proc/$shown/fd\"/*; do\n" +
+        "    [ -f \"$f\" ] || continue\n" +
+        "    while read -r a b; do case $a$b in flags:*0) exit 80 ;; esac; done < \"/proc/$shown/fdinfo/${f##*/}\"\n" + // the 0 is for reading only
+        "  done ;;\n" +
+        "esac\n" +
+        "case $x in dash*) exit 0 ;; esac\n" +
+        "case \" $(stty -a < \"/proc/$shell/fd/0\" | tr '\\n' ' ') \" in *\" icanon \"*|*\" echo \"*) exit 80 ;; esac\n" +
+        "exit 0\n";
+
+    /// <summary>
+    /// Says which folder the terminal is in whose connection this runs on: that of the program in front there, or of the
+    /// shell when the program's cannot be seen, as after sudo. Says nothing when that is the folder $1, by whatever name.
+    /// </summary>
+    /// <remarks>
+    /// In tmux what is in front is only a window onto shells that run elsewhere, and tmux is asked which one is shown.
+    /// GNU screen has the same between them and nothing to ask, so nothing is said there instead of a wrong folder.
+    /// </remarks>
+    public const string FolderOfTerminal = Quiet + FindTerminal +
         "for p in \"$shown\" \"$shell\"; do\n" +
         "  of \"$p\" || continue\n" +
         "  case $name in\n" +

@@ -90,6 +90,9 @@ internal sealed partial class FtpLine : IDisposable
     // How long the server may take to end what was given up halfway, and to say what went wrong with a file.
     private static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(3);
 
+    // The same for a file that was on its way to the server, which may still have much of it to write down.
+    private static readonly TimeSpan UploadSettleTimeout = TimeSpan.FromSeconds(20);
+
     // A system keeps one encrypted session under each name: that of the last login. So each login that is open goes by a
     // name of its own, which is the server's in other capitals. To the server and to its certificate they are the same.
     private static readonly HashSet<int> NamesInUse = [];
@@ -160,6 +163,9 @@ internal sealed partial class FtpLine : IDisposable
 
     /// <summary>The server has taken files that go on with its session and does not know that any more. Another login has a new one.</summary>
     public bool IsForgotten { get; private set; }
+
+    /// <summary>The file that is being sent to the server, until the server has said that it has done with it.</summary>
+    public string? Uploading { get; set; }
 
     /// <summary>When it was last used, on the clock of <see cref="Environment.TickCount64"/>.</summary>
     public long UsedAt { get; private set; }
@@ -783,13 +789,15 @@ internal sealed partial class FtpLine : IDisposable
     }
 
     /// <summary>Hears the server out about whatever was given up halfway.</summary>
+    /// <param name="closing">Ends the wait early, once nobody wants anything of the server any more.</param>
     /// <returns>Whether it can be told something else now.</returns>
-    public async Task<bool> SettleAsync()
+    public async Task<bool> SettleAsync(CancellationToken closing = default)
     {
         try
         {
             if (_owed > 0) _hadFile = true;
-            using var limit = new CancellationTokenSource(SettleTimeout);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(closing);
+            limit.CancelAfter(Uploading is null ? SettleTimeout : _target.Patience < UploadSettleTimeout ? _target.Patience : UploadSettleTimeout);
             while (!_broken && !_halfSaid && _owed > 0) await NextAsync(limit.Token).ConfigureAwait(false);
             return IsReady;
         }
@@ -803,6 +811,7 @@ internal sealed partial class FtpLine : IDisposable
     public void Rest()
     {
         UsedAt = Environment.TickCount64;
+        Uploading = null;
         _coming ??= ReadReplyAsync();
     }
 

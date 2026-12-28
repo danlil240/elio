@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Elio.Connections;
+using Elio.Core;
 using Elio.UI;
 
 namespace Elio.Tests;
@@ -1147,6 +1148,14 @@ public sealed class ServerWatchTests
 public sealed class SshdServerStatusTests : TempDataDirectoryTest
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
+
+    [SshdFact]
+    public async Task ReadSystem_OverTheTerminalsOwnConnection_KnowsWhatTheServerRuns()
+    {
+        SshdTarget target = SshdTarget.FromEnvironment()!;
+        await using SshTransport shell = await SshTransport.ConnectAsync([target.Endpoint()], 80, 24, (_, _) => true, null, CancellationToken.None).WaitAsync(Patience);
+        Assert.Equal(ServerSystem.Unix, await Task.Run(() => shell.ReadSystemAsync(CancellationToken.None)).WaitAsync(Patience));
+    }
 
     [SshdFact]
     public async Task ReadStatus_OverTheTerminalsOwnConnection_GivesEveryValueWithoutAnotherLogin()

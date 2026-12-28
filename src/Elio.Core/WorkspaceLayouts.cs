@@ -57,10 +57,10 @@ public static class WorkspaceLayouts
         if (!here) missing++;
 
         // Of two servers' files, the one that is still there opens on its own.
-        if (!here) return otherHere ? new PaneLayout { HostId = pane.OtherHostId, Files = true } : null;
+        if (!here) return otherHere ? new PaneLayout { HostId = pane.OtherHostId, Files = true, Directory = pane.OtherDirectory } : null;
 
         // The name of a shell that was left running is not kept: it belongs to the session that started it, and
         // a workspace opened twice must get two shells, not the same one twice.
-        return new PaneLayout { HostId = id, Files = pane.Files, Screen = pane.Screen, Desktop = pane.Desktop, Vnc = pane.Vnc, OtherHostId = otherHere ? pane.OtherHostId : null, Directory = pane.Directory };
+        return new PaneLayout { HostId = id, Files = pane.Files, Screen = pane.Screen, Desktop = pane.Desktop, Vnc = pane.Vnc, OtherHostId = otherHere ? pane.OtherHostId : null, Directory = pane.Directory, OtherDirectory = otherHere ? pane.OtherDirectory : null };
     }
 }

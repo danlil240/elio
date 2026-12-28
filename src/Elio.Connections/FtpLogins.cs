@@ -29,8 +29,12 @@ internal sealed class FtpLogins
     private readonly FtpTarget _target;
     private readonly FtpWay[] _ways;
     private readonly CancellationTokenSource _lost = new();
+    private readonly CancellationTokenSource _closing = new();
     private readonly object _gate = new();
     private readonly Stack<FtpLine> _idle = [];
+
+    // The files that were given up on their way to the server, each with whether the server has said that it is done with it.
+    private readonly Dictionary<string, Task<bool>> _givenUp = [];
 
     // A turn is worth one login, whether that is there already or has yet to be made. Who waits for one gets it in line.
     private readonly SemaphoreSlim _turns = new(Most);
@@ -132,7 +136,28 @@ internal sealed class FtpLogins
             _idle.Clear();
         }
 
+        _ = _closing.CancelAsync();
         foreach (FtpLine line in idle) line.Leave();
+    }
+
+    /// <summary>
+    /// Waits until the server is done with what it was sent of a file before that was given up. It may still be writing
+    /// that down, and what is added to the file meanwhile would end up in the middle of it.
+    /// </summary>
+    /// <returns>False if the server has not said so in time.</returns>
+    public async Task<bool> IsDoneWithAsync(string path, CancellationToken cancellation)
+    {
+        Task<bool>? end;
+        lock (_gate) end = _givenUp.GetValueOrDefault(path);
+        if (end is null) return true;
+
+        bool done = await end.WaitAsync(cancellation).ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (_givenUp.GetValueOrDefault(path) == end) _givenUp.Remove(path);
+        }
+
+        return done;
     }
 
     /// <summary>The server did not see that a connection for a file goes on with the session of the login. There is more than one way to have it do so.</summary>
@@ -249,9 +274,11 @@ internal sealed class FtpLogins
         }
 
         // Given up halfway. The server still has something to say about it, and then it can go on.
-        _ = Task.Run(async () =>
+        string? path = line.Uploading;
+        Task<bool> settled = Task.Run(async () =>
         {
-            if (!await line.SettleAsync().ConfigureAwait(false))
+            bool done = await line.SettleAsync(_closing.Token).ConfigureAwait(false);
+            if (!done)
             {
                 // It may have been the server, or the whole network.
                 line.Dispose();
@@ -259,7 +286,10 @@ internal sealed class FtpLogins
             }
 
             PutBack(line);
+            return done;
         });
+        if (path is null) return;
+        lock (_gate) _givenUp[path] = settled;
     }
 
     private void PutBack(FtpLine line)

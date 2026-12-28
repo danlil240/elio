@@ -177,6 +177,7 @@ public partial class App : Application
             // The tunnels are in no window, so the question about them is asked once, in the window in front.
             if (OpenViews.Windows.LastOrDefault() is { } front && !await front.View.Workspace.ConfirmStoppingTunnelsAsync(front.ComeForward)) return;
 
+            await Task.WhenAll(OpenViews.Windows.Select(w => w.View.Workspace.AskForLastFoldersAsync()).ToList());
             MainWindow.QuitAgreed = true;
             quit();
         }

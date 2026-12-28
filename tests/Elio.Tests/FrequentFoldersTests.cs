@@ -386,6 +386,26 @@ public sealed class FrequentFoldersTests : TempDataDirectoryTest
     }
 
     [Fact]
+    public void Last_IsTheOneOpenedMostRecently_HoweverOftenTheOthersWere()
+    {
+        var folders = new FrequentFolders(File);
+        Assert.Null(folders.Last("srv"));
+
+        folders.Visit("srv", "/new", Now.AddMinutes(-2));
+        for (int i = 0; i < 5; i++) folders.Visit("srv", "/often", Now.AddMinutes(-1));
+        folders.Visit("other", "/elsewhere", Now);
+        Assert.Equal("/often", folders.Last("srv"));
+        folders.Visit("srv", "/new", Now);
+        folders.Flush();
+
+        var again = new FrequentFolders(File);
+        Assert.Equal("/new", again.Last("srv"));
+        Assert.Equal("/elsewhere", again.Last("other"));
+        again.Forget("srv", "/new");
+        Assert.Equal("/often", again.Last("srv"));
+    }
+
+    [Fact]
     public void ManyThreads_CanVisitAtOnce()
     {
         var folders = new FrequentFolders(File);

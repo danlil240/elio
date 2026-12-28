@@ -104,6 +104,11 @@ public sealed partial class TerminalSession : IAsyncDisposable
     /// <summary>When Enter was last sent to the running program, by the clock of <see cref="Environment.TickCount64"/>. Zero until it is.</summary>
     public long EnteredAt => Volatile.Read(ref _enteredAt);
 
+    private volatile bool _typed;
+
+    /// <summary>Whether anything was typed or pasted into it yet, apart from what <see cref="SendAfterLogin"/> sends.</summary>
+    public bool Typed => _typed;
+
     // Set by the engine in the middle of taking output, and raised once it has finished.
     private bool _bellPending;
     private (string Title, string Body)? _notePending;
@@ -435,8 +440,12 @@ public sealed partial class TerminalSession : IAsyncDisposable
         SendTyped(ToServer(text));
     }
 
-    private void SendTyped(byte[] data)
+    /// <summary>Types what a server is set to have typed after the login, its remote command or login script. That is not the user typing.</summary>
+    public void SendAfterLogin(string text) => SendTyped(ToServer(text), byUser: false);
+
+    private void SendTyped(byte[] data, bool byUser = true)
     {
+        if (byUser) _typed = true;
         if (data.AsSpan().Contains((byte)'\r')) Volatile.Write(ref _enteredAt, Environment.TickCount64);
         _outgoing.Writer.TryWrite(data);
     }

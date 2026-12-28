@@ -235,6 +235,8 @@ public sealed class TransferJob
     private readonly List<string> _errors = [];
     private readonly List<string> _destinations = [];
     private readonly HashSet<string> _leftovers = [];
+    private readonly List<(string Source, long Size, DateTime ModifiedUtc)> _copied = [];
+    private readonly HashSet<string> _replaced = [];
     private long _doneBytes;
     private long _totalBytes;
     private int _doneFiles;
@@ -328,7 +330,38 @@ public sealed class TransferJob
 
     internal void AddBytes(long bytes) => Interlocked.Add(ref _doneBytes, bytes);
 
-    internal void FileDone() => Interlocked.Increment(ref _doneFiles);
+    internal void FileDone(TransferFile file)
+    {
+        Interlocked.Increment(ref _doneFiles);
+        if (!KeepsCopied) return;
+        lock (_gate) _copied.Add((file.Source, file.Size, file.ModifiedUtc));
+    }
+
+    /// <summary>Whether the job is to remember what it has copied, because the originals are to go afterwards.</summary>
+    public bool KeepsCopied { get; init; }
+
+    /// <summary>The files that arrived, as they were when the job was planned.</summary>
+    public IReadOnlyList<(string Source, long Size, DateTime ModifiedUtc)> Copied
+    {
+        get
+        {
+            lock (_gate) return _copied.ToArray();
+        }
+    }
+
+    /// <summary>The files that took the place of one that was there.</summary>
+    public IReadOnlyList<string> Replaced
+    {
+        get
+        {
+            lock (_gate) return _replaced.ToArray();
+        }
+    }
+
+    internal void AddReplaced(string path)
+    {
+        lock (_gate) _replaced.Add(path);
+    }
 
     internal void AddError(string message)
     {
@@ -505,22 +538,23 @@ public sealed partial class TransferQueue : IAsyncDisposable
     private static string TitleFor(IReadOnlyList<string> names) => names.Count == 1 ? names[0] : L.T("{0} and {1} more items", names[0], names.Count - 1);
 
     /// <param name="whenExists">What to do with a file that is already there, decided beforehand, such as by a synchronisation the user has looked over. Null asks.</param>
-    public TransferJob Upload(IReadOnlyList<string> localPaths, string remoteFolder, TransferServer server = TransferServer.First, ConflictChoice? whenExists = null)
+    /// <param name="toMove">Whether the job is to remember what it has copied, because the originals are to go afterwards.</param>
+    public TransferJob Upload(IReadOnlyList<string> localPaths, string remoteFolder, TransferServer server = TransferServer.First, ConflictChoice? whenExists = null, bool toMove = false)
     {
         // A search of what files say finds the same file once for each place in it, and all of them can be dragged at once.
         localPaths = localPaths.Distinct().ToList();
         string title = TitleFor(localPaths.Select(p => Path.GetFileName(p.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))).ToList());
-        return Add(new TransferJob(TransferKind.Upload, title, localPaths, [], remoteFolder, server), whenExists);
+        return Add(new TransferJob(TransferKind.Upload, title, localPaths, [], remoteFolder, server) { KeepsCopied = toMove }, whenExists);
     }
 
     /// <param name="whenExists">What to do with a file that is already there, decided beforehand. Null asks.</param>
-    public TransferJob Download(IReadOnlyList<RemoteEntry> entries, string localFolder, TransferServer server = TransferServer.First, ConflictChoice? whenExists = null) =>
-        Add(new TransferJob(TransferKind.Download, TitleFor(entries.Select(e => e.Name).ToList()), [], entries, localFolder, server), whenExists);
+    public TransferJob Download(IReadOnlyList<RemoteEntry> entries, string localFolder, TransferServer server = TransferServer.First, ConflictChoice? whenExists = null, bool toMove = false) =>
+        Add(new TransferJob(TransferKind.Download, TitleFor(entries.Select(e => e.Name).ToList()), [], entries, localFolder, server) { KeepsCopied = toMove }, whenExists);
 
     /// <summary>Copies files and folders from one of the queue's two servers into a folder on the other.</summary>
     /// <param name="whenExists">What to do with a file that is already there, decided beforehand. Null asks.</param>
-    public TransferJob Copy(IReadOnlyList<RemoteEntry> entries, string targetFolder, TransferServer from = TransferServer.First, ConflictChoice? whenExists = null) =>
-        Add(new TransferJob(TransferKind.Copy, TitleFor(entries.Select(e => e.Name).ToList()), [], entries, targetFolder, from), whenExists);
+    public TransferJob Copy(IReadOnlyList<RemoteEntry> entries, string targetFolder, TransferServer from = TransferServer.First, ConflictChoice? whenExists = null, bool toMove = false) =>
+        Add(new TransferJob(TransferKind.Copy, TitleFor(entries.Select(e => e.Name).ToList()), [], entries, targetFolder, from) { KeepsCopied = toMove }, whenExists);
 
     private TransferJob Add(TransferJob job, ConflictChoice? whenExists)
     {
@@ -919,7 +953,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
                 await session.Get(job.TargetServer).ReceiveAsync(source, file.Destination, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part).ConfigureAwait(false);
             }
 
-            job.FileDone();
+            job.FileDone(file);
             Done(file);
         }
         catch (Exception ex) when (job.Control.IsCancellationRequested || session.IsOver || IsLinkProblem(ex))

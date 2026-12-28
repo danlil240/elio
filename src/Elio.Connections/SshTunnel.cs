@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using Elio.Core;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 
@@ -88,11 +89,9 @@ public sealed class SshTunnel : IDisposable
         patience.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            using SshCommand command = _chain.Last.CreateCommand("uname -s");
+            using SshCommand command = _chain.Last.CreateCommand(ServerSystems.Command);
             await command.ExecuteAsync(patience.Token).ConfigureAwait(false);
-
-            // The last line: a device sends what a command warns of along with what it answers.
-            return command.Result.Trim().Split('\n')[^1].Trim() == "Darwin";
+            return ServerSystems.Read(command.Result) == ServerSystem.Mac;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

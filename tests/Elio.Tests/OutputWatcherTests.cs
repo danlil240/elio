@@ -87,6 +87,29 @@ public sealed class OutputWatcherTests
         Assert.Equal(4096, found[0].Length);
     }
 
+    // Takes many seconds for a line like the one below, whatever the computer.
+    private const string SlowPattern = "(.*[ab].{300}){3}!";
+
+    // Without any order, since a line that repeats itself is quickly done with.
+    private static string LongLine { get; } = new(new Random(1).GetItems<char>("ab", 900));
+
+    [Fact]
+    public void ALineThatTakesLongerThanUsual_IsLookedAtOnceMore()
+    {
+        // This one takes longer than the first try may, on most computers, and nowhere near as long as the second may here.
+        var watcher = new OutputWatcher(["(.*[ab].{100}){2}c"]) { SecondLimit = Fuzz.Patience };
+
+        Assert.Single(Feed(watcher, LongLine + "c\n"));
+    }
+
+    [Fact]
+    public void ARuleThatIsTooSlow_IsGivenUpOnForALine_AndTheOthersStillCount()
+    {
+        var watcher = new OutputWatcher([SlowPattern, "^[ab]"]) { SecondLimit = TimeSpan.FromMilliseconds(100) };
+
+        Assert.Equal(3, Feed(watcher, LongLine + "\n" + LongLine[1..] + "\n", "ab\n").Count);
+    }
+
     [Fact]
     public void AReplyRule_AnswersAQuestionThatWaitsOnItsLine_Once()
     {

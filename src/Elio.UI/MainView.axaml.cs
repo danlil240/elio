@@ -11,7 +11,6 @@ namespace Elio.UI;
 
 public partial class MainView : UserControl
 {
-    private const double SidebarWidth = 250;
     private const double PhoneDrawerWidth = 300;
     private const double DefaultFontSize = 14;
 
@@ -112,7 +111,17 @@ public partial class MainView : UserControl
     {
         // The first column is as wide as what is in it, so a list that is hidden leaves its room to the terminals.
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        HostList.Width = SidebarWidth;
+
+        // Every window has the width the user gave the list in one of them, as far as there is room for it.
+        void Fit() => HostList.Width = HostListView.WidthIn(layout.Bounds.Width > 0 ? layout.Bounds.Width : double.PositiveInfinity, AppServices.Settings.ServerListWidth);
+        Fit();
+        layout.SizeChanged += (_, _) => Fit();
+        layout.AttachedToVisualTree += (_, _) =>
+        {
+            AppServices.SettingsChanged += Fit;
+            Fit();
+        };
+        layout.DetachedFromVisualTree += (_, _) => AppServices.SettingsChanged -= Fit;
         Grid.SetColumn(Workspace, 1);
         layout.Children.Add(HostList);
         layout.Children.Add(Workspace);
@@ -415,7 +424,7 @@ public partial class MainView : UserControl
     public async Task ShowSettingsAsync()
     {
         bool connect = false, password = false;
-        if (await Dialogs.EditSettingsAsync(AppServices.Settings, () => connect = true, () => password = true)) AppServices.SaveSettings();
+        if (await Dialogs.EditSettingsAsync(AppServices.Settings, () => connect = true, () => password = true, HostList.OwnShells)) AppServices.SaveSettings();
         if (connect) await Dialogs.ShowConnectAiToolAsync();
         if (password) await SetVaultPasswordAsync();
     }
@@ -423,7 +432,7 @@ public partial class MainView : UserControl
     /// <summary>Opens this computer's usual shell in a new tab.</summary>
     public void OpenLocalShell()
     {
-        if (AppServices.LocalShells.Count > 0) _ = Workspace.OpenAsync(AppServices.LocalShells[0]);
+        if (HostList.DefaultShell is HostEntry shell) _ = Workspace.OpenAsync(shell);
     }
 
     private IEnumerable<PaletteItem> HostItems() =>
@@ -579,6 +588,7 @@ public partial class MainView : UserControl
             new(L.T("Compare folders"), L.T("Pane"), Workspace.CompareFilesInActive),
             new(L.T("Synchronise folders…"), L.T("Pane"), Workspace.SynchroniseFilesInActive),
             new(L.T("Zoom pane in / out"), L.T("Pane"), Workspace.ToggleZoom),
+            new(L.T("Move pane to new tab"), L.T("Pane"), Workspace.MoveActivePaneToNewTab),
             new(L.T("Clear screen and history"), L.T("Pane"), Workspace.ClearActive),
             new(L.T("Reopen closed tab"), L.T("Pane"), Workspace.ReopenClosedTab),
             new(L.T("Last used tab"), L.T("Pane"), Workspace.SelectPreviousTab),

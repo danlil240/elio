@@ -128,12 +128,18 @@ public sealed partial class TerminalPane : ContentPane
 
     internal CancellationTokenSource? RetryWait { get; set; }
 
+    /// <summary>When the session here began, in milliseconds since the computer started.</summary>
+    internal long StartedAt { get; set; }
+
     /// <summary>Stops a connection still being set up, such as one waiting for a browser approval.</summary>
     internal CancellationTokenSource? ConnectCancel { get; set; }
 
     internal IReadOnlyList<string> ForwardProblems { get; set; } = [];
 
-    /// <summary>The folder a local shell should start in, when it is not the one its entry names.</summary>
+    /// <summary>
+    /// The folder a local shell should start in, when it is not the one its entry names. A shell on a server is taken
+    /// there once it is connected, and this is null from then on.
+    /// </summary>
     internal string? StartDirectory { get; set; }
 
     /// <summary>The folder the shell says it is in, once it has been seen to exist on this computer.</summary>
@@ -492,6 +498,15 @@ public sealed partial class TerminalPane : ContentPane
 
     internal void HideStatus() => _status.IsVisible = false;
 
+    /// <summary>
+    /// Lets Enter press the button of what is shown, if this terminal is the one being typed into. On a phone that would
+    /// put the keyboard away.
+    /// </summary>
+    internal void OfferActionToKeyboard()
+    {
+        if (!AppServices.MobileLayout && View.IsFocused) _action.Focus(NavigationMethod.Tab);
+    }
+
     /// <inheritdoc cref="TerminalBackdrop.MatchInset"/>
     internal void MatchInset() => TerminalBackdrop.MatchInset(Container, View.Appearance);
 }
@@ -754,6 +769,9 @@ public sealed partial class WorkspaceView : UserControl
     public IReadOnlyList<WorkspaceTab> Tabs => _tabs;
 
     public WorkspaceTab? CurrentTab => _current;
+
+    /// <summary>The place of the current tab in the strip, counting from zero. Zero as well when there is none.</summary>
+    internal int CurrentIndex => _current is null ? 0 : _tabs.IndexOf(_current);
 
     /// <summary>Called when a tab should move to its own window.</summary>
     public Action<WorkspaceTab>? DetachTab { get; set; }
@@ -1280,6 +1298,40 @@ public sealed partial class WorkspaceView : UserControl
         LayoutChanged();
     }
 
+    /// <summary>Whether a pane shares its tab with others and can be taken out of it. Where tmux arranges the panes, it cannot.</summary>
+    internal static bool CanMoveToNewTab(ContentPane pane) =>
+        pane.Parent is SplitNode && pane is not TerminalPane { Tmux.IsClosed: false };
+
+    /// <summary>Gives the current pane a tab of its own, as <see cref="MoveToNewTab"/> does.</summary>
+    public void MoveActivePaneToNewTab()
+    {
+        if (_current is WorkspaceTab tab) MoveToNewTab(tab.Active);
+    }
+
+    /// <summary>Takes a pane out of its split and gives it a tab of its own, next to the one it was in. Nothing is disconnected.</summary>
+    internal void MoveToNewTab(ContentPane pane)
+    {
+        WorkspaceTab from = pane.Tab;
+        if (!_tabs.Contains(from) || !CanMoveToNewTab(pane) || pane.Parent is not SplitNode parent) return;
+
+        RebuildVisual(from);
+        PaneNode survivor = parent.First == pane ? parent.Second : parent.First;
+        ReplaceChild(from, parent, survivor);
+        survivor.Parent = parent.Parent;
+        pane.Parent = null;
+        from.Zoomed = null;
+        if (from.Active == pane) from.Active = FirstPane(survivor);
+
+        // Alone in its tab the pane that stays has no frame that marks it among others.
+        UpdateActiveFrame(from);
+        pane.Tab = new WorkspaceTab { Root = pane, Active = pane };
+
+        // Pinned tabs stay together at the front, and the new one is not pinned.
+        _tabs.Insert(Math.Max(_tabs.IndexOf(from) + 1, _tabs.Count(t => t.Pinned)), pane.Tab);
+        Select(pane.Tab);
+        LayoutChanged();
+    }
+
     /// <summary>Goes back to the tab that was in front before this one.</summary>
     public void SelectPreviousTab()
     {
@@ -1568,15 +1620,20 @@ public sealed partial class WorkspaceView : UserControl
         await pane.ShutAsync();
     }
 
-    private FilesPane CreateFilesPane(HostEntry host, bool interactive = true, HostEntry? other = null, string? path = null, Task<string?>? wanted = null)
+    // The folders are where each side begins, and may be gone, which the path has to be there for.
+    private FilesPane CreateFilesPane(HostEntry host, bool interactive = true, HostEntry? other = null, string? path = null, Task<string?>? wanted = null, string? folder = null, string? otherFolder = null)
     {
         FilesView? view = null;
         void Report(string text, Uri? url) => Dispatcher.UIThread.Post(() => view?.Remote.ShowNotice(text));
         void ReportOther(string text, Uri? url) => Dispatcher.UIThread.Post(() => view?.Local.ShowNotice(text));
 
         view = new FilesView(FilesOf(host, Report), other is null ? null : FilesOf(other, ReportOther), _dialogs, sameServer: other?.Id == host.Id);
-        if (host.Kind == HostKind.Ftp) view.Remote.FirstFolder = host.Directory;
-        if (other?.Kind == HostKind.Ftp) view.Local.FirstFolder = other.Directory;
+
+        // The folder an FTP server is set to open first goes before the one it was in the last time.
+        if (host is { Kind: HostKind.Ftp, Directory.Length: > 0 }) view.Remote.FirstFolder = host.Directory;
+        if (other is { Kind: HostKind.Ftp, Directory.Length: > 0 }) view.Local.FirstFolder = other.Directory;
+        if (folder is not null) view.Remote.FirstFolder = folder;
+        if (other is not null && otherFolder is not null) view.Local.FirstFolder = otherFolder;
         var pane = new FilesPane(host, view, other) { Owner = this };
         view.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         ListenToSides(pane);
@@ -1721,6 +1778,7 @@ public sealed partial class WorkspaceView : UserControl
         if (TmuxCloses(pane)) return;
         if (!await CanCloseAsync([pane])) return;
 
+        TabLayout? kept = null;
         if (pane.Parent is SplitNode parent)
         {
             tab.Zoomed = null;
@@ -1734,17 +1792,26 @@ public sealed partial class WorkspaceView : UserControl
         else
         {
             // The last pane takes its tab with it, which can be brought back like one closed by its own button.
-            CaptureRatios(tab.Root);
-            _closedTabs.Add(tab.Describe(Export(tab.Root)));
-            if (_closedTabs.Count > MaxClosedTabs) _closedTabs.RemoveAt(0);
+            kept = KeepClosed(tab);
             RemoveTab(tab);
         }
 
         LayoutChanged();
+        if (kept is not null) await NoteFoldersAsync(tab, [pane], kept);
         await EndKeptShellAsync(pane);
         await pane.ShutAsync();
     }
 
+
+    // Remembers a tab that is being closed, so that it can be brought back.
+    private TabLayout KeepClosed(WorkspaceTab tab)
+    {
+        CaptureRatios(tab.Root);
+        TabLayout kept = tab.Describe(Export(tab.Root));
+        _closedTabs.Add(kept);
+        if (_closedTabs.Count > MaxClosedTabs) _closedTabs.RemoveAt(0);
+        return kept;
+    }
 
     private void RemoveTab(WorkspaceTab tab)
     {
@@ -1761,12 +1828,10 @@ public sealed partial class WorkspaceView : UserControl
         List<ContentPane> panes = tab.AllPanes.ToList();
         if (!await CanCloseAsync(panes)) return;
 
-        CaptureRatios(tab.Root);
-        _closedTabs.Add(tab.Describe(Export(tab.Root)));
-        if (_closedTabs.Count > MaxClosedTabs) _closedTabs.RemoveAt(0);
-
+        TabLayout kept = KeepClosed(tab);
         RemoveTab(tab);
         LayoutChanged();
+        await NoteFoldersAsync(tab, panes, kept);
         foreach (ContentPane pane in panes)
         {
             await EndKeptShellAsync(pane);
@@ -1840,7 +1905,8 @@ public sealed partial class WorkspaceView : UserControl
     {
         SplitNode split => new PaneLayout { Horizontal = split.Orientation == Orientation.Horizontal, Ratio = split.Ratio, First = Export(split.First), Second = Export(split.Second) },
         TerminalPane { OpenTransport: not null } => new PaneLayout(),
-        ContentPane pane => new PaneLayout { HostId = pane.Host.Id, Files = pane is FilesPane, Screen = pane is RdpPane { MacScreen: true }, Desktop = pane is RdpPane { Tunneled: true, Vnc: false }, Vnc = pane is RdpPane { Tunneled: true, Vnc: true }, OtherHostId = (pane as FilesPane)?.Other?.Id, Directory = (pane as TerminalPane)?.CurrentDirectory, ShellId = (pane as TerminalPane)?.ShellId },
+        FilesPane files => new PaneLayout { HostId = files.Host.Id, Files = true, OtherHostId = files.Other?.Id, Directory = files.OtherUser is null ? ShownIn(files.View.Remote) : null, OtherDirectory = files.Other is null ? null : ShownIn(files.View.Local) },
+        ContentPane pane => new PaneLayout { HostId = pane.Host.Id, Screen = pane is RdpPane { MacScreen: true }, Desktop = pane is RdpPane { Tunneled: true, Vnc: false }, Vnc = pane is RdpPane { Tunneled: true, Vnc: true }, Directory = pane is TerminalPane terminal ? terminal.CurrentDirectory ?? FolderToKeep(terminal) : null, ShellId = (pane as TerminalPane)?.ShellId },
         _ => new PaneLayout(),
     };
 
@@ -1848,8 +1914,18 @@ public sealed partial class WorkspaceView : UserControl
     public void Restore(SessionLayout layout, Func<Guid, HostEntry?> findHost)
     {
         _restoring = true;
-        foreach (TabLayout saved in layout.Tabs)
-            if (Import(saved.Root, findHost) is PaneNode root) AddTab(root).Take(saved);
+        WorkspaceTab? inFront = null;
+        for (int i = 0; i < layout.Tabs.Count; i++)
+        {
+            // A tab whose server is gone does not come back, so the places are counted as they were saved.
+            if (Import(layout.Tabs[i].Root, findHost) is not PaneNode root) continue;
+
+            WorkspaceTab tab = AddTab(root);
+            tab.Take(layout.Tabs[i]);
+            if (i == layout.ActiveTab) inFront = tab;
+        }
+
+        if (inFront is not null) Select(inFront);
         _restoring = false;
         EndForgottenShells();
     }
@@ -1896,8 +1972,8 @@ public sealed partial class WorkspaceView : UserControl
 
             // Of two servers' files, one may have been deleted since. The other's then open the usual way.
             HostEntry? other = saved.OtherHostId is Guid otherId && findHost(otherId) is { } found && HasFiles(found) ? found : null;
-            return host is not null ? CreateFilesPane(host, interactive: false, other)
-                : other is not null ? CreateFilesPane(other, interactive: false)
+            return host is not null ? CreateFilesPane(host, interactive: false, other, folder: saved.Directory, otherFolder: saved.OtherDirectory)
+                : other is not null ? CreateFilesPane(other, interactive: false, folder: saved.OtherDirectory)
                 : null;
         }
 
@@ -2240,8 +2316,11 @@ public sealed partial class WorkspaceView : UserControl
         }
         if (host.Kind == HostKind.Ssh) menu.Add(MenuItemFor(L.T("Show how the server is doing / stop"), () => pane.Owner.ToggleServerStatus()));
         if (host.Kind is HostKind.Ssh or HostKind.Telnet) menu.Add(MenuItemFor(L.T("Diagnose connection"), () => _ = pane.Owner.DiagnoseAsync(pane.Host)));
+        MenuItem toNewTab = MenuItemFor(L.T("Move pane to new tab"), () => pane.Owner.MoveToNewTab(pane));
+        menu.Add(toNewTab);
         menu.Add(MenuItemFor(L.T("Close pane"), () => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane)));
         pane.View.ContextMenu = new ContextMenu { ItemsSource = menu };
+        pane.View.ContextMenu.Opening += (_, _) => toNewTab.IsVisible = CanMoveToNewTab(pane);
 
         UpdateBar(pane);
         _ = ConnectAsync(pane, interactive);
@@ -2258,6 +2337,7 @@ public sealed partial class WorkspaceView : UserControl
     private static void OnSessionStarted(TerminalPane pane, TerminalSession session)
     {
         pane.RetryAttempt = 0;
+        pane.StartedAt = Environment.TickCount64;
         pane.Note = null;
         pane.LastProgress = ProgressState.None;
         UpdateBar(pane);
@@ -2280,6 +2360,7 @@ public sealed partial class WorkspaceView : UserControl
         session.CommandFinished += command => Dispatcher.UIThread.Post(() => pane.Owner.OnCommandFinished(pane, command));
         if (pane.Host.Kind == HostKind.Local) session.WorkingDirectoryChanged += reported => Dispatcher.UIThread.Post(() => pane.Owner.OnDirectory(pane, reported));
         WatchFolderOf(pane, session);
+        _ = GoBackAsync(pane, session);
 
         HostEntry host = pane.Host;
 
@@ -2287,8 +2368,8 @@ public sealed partial class WorkspaceView : UserControl
         if (host.LogOutput && session.LogPath is null) pane.Owner.ToggleOutputLog(pane);
         if (host.RecordSessions && session.RecordingPath is null) pane.Owner.ToggleRecording(pane);
 
-        if (host.Kind == HostKind.Ssh && !string.IsNullOrWhiteSpace(host.RemoteCommand)) session.SendText($"exec {host.RemoteCommand.Trim()}\r");
-        if (!string.IsNullOrWhiteSpace(host.LoginScript)) session.SendText(host.LoginScript.ReplaceLineEndings("\r").TrimEnd('\r') + "\r");
+        if (host.Kind == HostKind.Ssh && !string.IsNullOrWhiteSpace(host.RemoteCommand)) session.SendAfterLogin($"exec {host.RemoteCommand.Trim()}\r");
+        if (!string.IsNullOrWhiteSpace(host.LoginScript)) session.SendAfterLogin(host.LoginScript.ReplaceLineEndings("\r").TrimEnd('\r') + "\r");
     }
 
     /// <summary>Marks the pane's tab when something in it asks to be looked at while it is not in front.</summary>
@@ -2450,11 +2531,27 @@ public sealed partial class WorkspaceView : UserControl
             ScheduleReconnect(pane, 1);
         }
         else if (pane.OpenTransport is not null) pane.ShowStatus(L.T("Connection closed."));
-        else if (pane.Host.Kind == HostKind.Local) pane.ShowStatus(L.T("Shell closed."), L.T("Reopen"),() => _ = ReconnectAsync(pane));
-        else pane.ShowStatus(L.T("Connection closed."), L.T("Reconnect"), () => _ = ReconnectAsync(pane));
+        else
+        {
+            if (pane.Host.Kind == HostKind.Local) pane.ShowStatus(L.T("Shell closed."), L.T("Reopen"),() => _ = ReconnectAsync(pane));
+            else pane.ShowStatus(L.T("Connection closed."), L.T("Reconnect"), () => _ = ReconnectAsync(pane));
+
+            // One that ended as soon as it began has most likely said why, which should be there to read.
+            bool chosen = pane.View.Session is { ConnectionLost: false } && Environment.TickCount64 - pane.StartedAt >= ShortestSessionMs;
+            if (chosen && AppServices.Settings.CloseWhenShellEnds) Dispatcher.UIThread.Post(() => _ = pane.Owner.CloseEndedAsync(pane));
+            else pane.OfferActionToKeyboard();
+        }
 
         // Last, once it is settled whether the pane is trying again: one that is still counts as a connection.
         AppServices.RaiseConnectionsChanged();
+    }
+
+    private const int ShortestSessionMs = 2000;
+
+    private async Task CloseEndedAsync(TerminalPane pane)
+    {
+        // It may have been closed or connected again by hand in the meantime.
+        if (_tabs.Contains(pane.Tab) && pane.Tab.AllPanes.Contains(pane) && pane.View.Session is null or { HasEnded: true }) await ClosePaneAsync(pane.Tab, pane);
     }
 
     private void OnConnectFailed(TerminalPane pane, string message)
@@ -2678,6 +2775,13 @@ public sealed partial class WorkspaceView : UserControl
         pane.HideStatus();
         pane.Ssh = transport;
         pane.ServerWatch = new ServerWatch(transport.ReadStatusAsync);
+
+        // Which system it runs, so that its menu offers only what can work there.
+        _ = Task.Run(async () =>
+        {
+            ServerSystem system = await transport.ReadSystemAsync(CancellationToken.None);
+            Dispatcher.UIThread.Post(() => ServerSystems.Shared.Learn(host, system, AppServices.Library.Hosts));
+        });
 
         // What the server has on its path, so that the commands typed can be told from what is not there.
         if (AppServices.Settings.HighlightCommands)
@@ -3142,6 +3246,8 @@ public sealed partial class WorkspaceView : UserControl
         beside.Click += (_, _) => MergeTabs(tab, _current!, Orientation.Horizontal);
         var below = new MenuItem { Header = L.T("Show below the current tab"), IsEnabled = elsewhere };
         below.Click += (_, _) => MergeTabs(tab, _current!, Orientation.Vertical);
+        var paneToTab = new MenuItem { Header = L.T("Move pane to new tab"), Tag = "tab-pane-out" };
+        paneToTab.Click += (_, _) => MoveToNewTab(tab.Active);
         var renameItem = new MenuItem { Header = L.T("Rename tab") };
         renameItem.Click += async (_, _) => await RenameTabAsync(tab);
         var closeOthers = new MenuItem { Header = L.T("Close other tabs"), IsEnabled = _tabs.Count > 1 };
@@ -3159,9 +3265,10 @@ public sealed partial class WorkspaceView : UserControl
             Select(tab);
             _ = TypeClipboardAsync();
         };
-        var menu = new ContextMenu { ItemsSource = new[] { renameItem, colorItem, pinItem, desktopItem, attentionItem, typeItem, beside, below, moveToWindow, reopen, closeOthers, closeItem } };
+        var menu = new ContextMenu { ItemsSource = new[] { renameItem, colorItem, pinItem, desktopItem, attentionItem, typeItem, beside, below, paneToTab, moveToWindow, reopen, closeOthers, closeItem } };
         menu.Opening += (_, _) =>
         {
+            paneToTab.IsVisible = CanMoveToNewTab(tab.Active);
             desktopItem.IsVisible = tab.Active is RdpPane { HasSettings: true };
             attentionItem.IsVisible = tab.Active is RdpPane { MacScreen: false, View.IsAttached: true };
             typeItem.IsVisible = tab.Active is RdpPane { View.IsAttached: true };

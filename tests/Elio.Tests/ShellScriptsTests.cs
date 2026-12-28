@@ -33,6 +33,10 @@ public sealed class ShellScriptsTests : IDisposable
         @"back\slash\", @"\n", @"\0", "tab\there", "esc\u001b[31m", "日本語 😀", "{a,b}", "a=b", "if=a",
     ];
 
+    // Between single quotes fish knows these two, and nothing else, by another meaning than sh. It is asked this one as well.
+    [Fact]
+    public void WhetherAShellWaits_IsAskedInWordsThatFishReadsTheSameWay() => Assert.DoesNotMatch(@"\\['\\]", ShellScripts.ShellWaits);
+
     private sealed record Ran(int Exit, byte[] Output, string Error)
     {
         /// <summary>What a script printed after its marker, which has to be there.</summary>

@@ -444,6 +444,40 @@ public sealed class FtpWindowTests(WindowFixture app) : IDisposable
     }
 
     [Fact]
+    public void AServersFiles_BeginWhereTheyWereTheLastTime_UnlessTheServerNamesAFolder()
+    {
+        using var server = new FtpServer();
+        server.Put("/srv/web/index.html", "x");
+        server.Put("/var/log/today", "x");
+        HostEntry host = Entry(server), named = Entry(server, folder: "/srv");
+        Agreed(server);
+        With([host, named], FtpServer.Password, (window, workspace) =>
+        {
+            void Opens(HostEntry entry, string begins, string[] lists, string goes, string listsThere)
+            {
+                int tabs = workspace.Tabs.Count;
+                _ = workspace.OpenFilesAsync(entry);
+                window.Until(() => workspace.Tabs.Count == tabs + 1, "the tab");
+                FilesPane pane = UntilListed(window, begins, lists);
+                _ = pane.View.Remote.NavigateAsync(goes);
+                UntilListed(window, goes, listsThere);
+            }
+
+            // New tabs, with the ones before them still open.
+            Opens(host, "/", ["srv", "var"], "/srv/web", "index.html");
+            Opens(host, "/srv/web", ["index.html"], "/var/log", "today");
+            Opens(named, "/srv", ["web"], "/var/log", "today");
+            Opens(named, "/srv", ["web"], "/srv", "web");
+
+            // Of two servers, each side has its own.
+            _ = workspace.OpenFilesBetweenAsync(named, host);
+            window.Until(() => workspace.Tabs.Count == 5, "the two servers");
+            FilesPane both = UntilListed(window, "/srv", "web");
+            window.Until(() => both.View.Local.CurrentPath == "/var/log", "the other server");
+        });
+    }
+
+    [Fact]
     public void TheSideOfThisComputer_BeginsInTheFolderThatWasLastOpenBesideThatServer()
     {
         using var server = new FtpServer();

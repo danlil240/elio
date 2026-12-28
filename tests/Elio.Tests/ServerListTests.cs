@@ -76,6 +76,60 @@ public sealed class ServerListTests(WindowFixture app)
         Assert.True(pane.View.IsFocused);
     });
 
+    [Theory]
+    [InlineData(1200, null, 250)]
+    [InlineData(1200, 320d, 320)]
+    [InlineData(1200, 20d, 180)]
+    [InlineData(1200, 5000d, 600)]
+    [InlineData(700, 500d, 350)]
+    [InlineData(200, 500d, 180)]
+    [InlineData(double.PositiveInfinity, 400d, 400)]
+    public void ItsWidth_LeavesRoomForTheTerminals(double room, double? wanted, double expected) => Assert.Equal(expected, HostListView.WidthIn(room, wanted));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ItsEdge_CanBeDragged_AndADoubleClickPutsItBack(bool fromTheRight) => app.Run(window =>
+    {
+        try
+        {
+            if (fromTheRight) window.View.FlowDirection = Avalonia.Media.FlowDirection.RightToLeft;
+            window.Settle();
+            HostListView list = window.View.HostList;
+            double before = list.Bounds.Width;
+            Border handle = window.Find<Border>("servers-width");
+            Point at = handle.TranslatePoint(new Point(3, 200), window.Window)!.Value;
+            Point to = at + new Vector(fromTheRight ? -60 : 60, 0);
+
+            window.Window.MouseMove(at);
+            window.Window.MouseDown(at, MouseButton.Left);
+            window.Window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            window.Window.MouseUp(to, MouseButton.Left);
+            window.Settle();
+
+            Assert.Equal(before + 60, list.Bounds.Width, 4d);
+            double? saved = WindowDriver.Saved<AppSettings>("SettingsStore").ServerListWidth;
+            Assert.Equal(Math.Round(list.Width), saved);
+            Assert.Equal(list.Width, window.OpenAnother().View.HostList.Width);
+
+            Point edge = handle.TranslatePoint(new Point(3, 200), window.Window)!.Value;
+            for (int click = 0; click < 2; click++)
+            {
+                window.Window.MouseDown(edge, MouseButton.Left);
+                window.Window.MouseUp(edge, MouseButton.Left);
+            }
+
+            window.Settle();
+            Assert.Equal(before, list.Bounds.Width);
+            Assert.Null(WindowDriver.Saved<AppSettings>("SettingsStore").ServerListWidth);
+        }
+        finally
+        {
+            AppServices.Settings.ServerListWidth = null;
+            AppServices.SaveSettings();
+        }
+    });
+
     /// <summary>What the next start will find.</summary>
     private static bool SavedAsHidden()
     {

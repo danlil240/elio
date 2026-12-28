@@ -169,6 +169,9 @@ internal sealed class FtpServer : IDisposable
     /// </summary>
     public Func<bool>? AccidentWaitsFor { get; init; }
 
+    /// <summary>What it waits for before it keeps the next piece of a file that so many bytes have come of, as with a slow disk.</summary>
+    public Func<long, Task>? Keeping { get; init; }
+
     /// <summary>Somebody had a whole file and did not hang up.</summary>
     public bool LeftWaiting { get; private set; }
 
@@ -191,7 +194,7 @@ internal sealed class FtpServer : IDisposable
 
     public FtpTarget Target => Aim();
 
-    public FtpTarget Aim(string host = "127.0.0.1", FtpEncryption encryption = FtpEncryption.WhenOffered, string user = User, string? password = Password, bool trusts = true, Encoding? charset = null, FtpWay[]? ways = null) => new()
+    public FtpTarget Aim(string host = "127.0.0.1", FtpEncryption encryption = FtpEncryption.WhenOffered, string user = User, string? password = Password, bool trusts = true, Encoding? charset = null, FtpWay[]? ways = null, int patience = 10) => new()
     {
         Host = host,
         Port = Port,
@@ -202,7 +205,7 @@ internal sealed class FtpServer : IDisposable
         Charset = charset,
         Trust = trusts ? (_, _) => true : null,
         Ways = ways,
-        Patience = TimeSpan.FromSeconds(10),
+        Patience = TimeSpan.FromSeconds(patience),
     };
 
     public FtpNode? this[string path]
@@ -732,7 +735,8 @@ internal sealed class FtpServer : IDisposable
                 int read;
                 while ((read = await stream.ReadAsync(buffer, server._stop.Token)) > 0)
                 {
-                    node.Content = [.. node.Content, .. buffer.AsSpan(0, read)];
+                    if (server.Keeping is { } keeping) await keeping(passed);
+                    lock (node) node.Content = [.. node.Content, .. buffer.AsSpan(0, read)];
                     passed += read;
                     if (!Breaks(passed, out FtpAccident what)) continue;
 

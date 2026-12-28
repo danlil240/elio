@@ -14,6 +14,11 @@ public sealed class NewerFileException(string path) : Exception(L.T("{0} was sav
 
 internal static class AtomicFile
 {
+    // How often a file is tried again that another program holds, and how much longer each wait is than the one before.
+    // Together the waits come to half a second, as the window can stand still for that long.
+    private const int MostTries = 10;
+    private static readonly TimeSpan LongerEachTime = TimeSpan.FromMilliseconds(11);
+
     /// <summary>Either fully replaces the file or leaves it untouched, and keeps the previous version beside it.</summary>
     public static void Write(string path, Action<Stream> write)
     {
@@ -26,6 +31,24 @@ internal static class AtomicFile
             stream.Flush(flushToDisk: true);
         }
 
+        // On Windows nothing can be replaced while another program has it open, be it the file or the copy beside it. A
+        // virus scanner, a backup or a second Elio lets go of it in a moment. A try that fails leaves the old file whole.
+        for (int tries = 1; ; tries++)
+        {
+            try
+            {
+                PutInPlace(temporary, path);
+                return;
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && tries < MostTries && ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(LongerEachTime * tries);
+            }
+        }
+    }
+
+    private static void PutInPlace(string temporary, string path)
+    {
         if (File.Exists(path))
         {
             File.Replace(temporary, path, path + ".bak");

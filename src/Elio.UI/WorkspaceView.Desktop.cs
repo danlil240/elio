@@ -138,6 +138,7 @@ public partial class WorkspaceView
     private static void OfferMacScreen(RdpPane pane)
     {
         HostEntry host = pane.Host;
+        ServerSystems.Shared.Learn(host, ServerSystem.Mac, AppServices.Library.Hosts);
         if (!MacScreenAvailable)
         {
             pane.ShowStatus(L.T("{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.", host.Name));

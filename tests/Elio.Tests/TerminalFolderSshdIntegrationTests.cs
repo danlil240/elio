@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Elio.Connections;
 using static Elio.Tests.ShellSshdIntegrationTests;
 
@@ -92,6 +94,123 @@ public sealed class TerminalFolderSshdIntegrationTests
         await terminal.WriteAsync(Encoding.UTF8.GetBytes($"sh -c 'cd {folder}/b && echo re\"\"ady && sleep 100'\r"), CancellationToken.None);
         await UntilHeardAsync(terminal, "ready");
         Assert.Equal(folder + "/b", await FolderAsync(terminal, folder + "/a"));
+    });
+
+    [SshdFact]
+    public Task OnlyAShellThatWaitsForCommands_IsToldFromOtherPrograms() => InOwnFolderAsync(async folder =>
+    {
+        await OutsideAsync($"echo 'echo ready; read x' > {folder}/script");
+        await using SshTransport terminal = await TerminalAsync();
+        async Task<bool> ShellAsync() => await terminal.Files.DoesShellWaitAsync(CancellationToken.None).WaitAsync(Patience) ?? throw new InvalidOperationException("The server cannot tell.");
+        await DoAsync(terminal, "true");
+        Assert.True(await ShellAsync());
+
+        // A program, a script, and a command given to a shell. What is typed would go to each of them.
+        foreach (string program in new[] { "cat", $"bash {folder}/script", "bash -c 'echo rea\"\"dy; read x; true'" })
+        {
+            await terminal.WriteAsync(Encoding.UTF8.GetBytes((program == "cat" ? "echo rea\"\"dy; cat" : program) + "\r"), CancellationToken.None);
+            await UntilHeardAsync(terminal, "ready");
+            for (int i = 0; i < 20 && await ShellAsync(); i++) await Task.Delay(50);
+            Assert.False(await ShellAsync(), program);
+            await terminal.WriteAsync("\u0003"u8.ToArray(), CancellationToken.None);
+
+            // What is typed before the program is gone goes with it.
+            for (int i = 0; i < 100 && !await ShellAsync(); i++) await Task.Delay(50);
+            Assert.True(await ShellAsync(), "after " + program);
+        }
+
+        // Another shell in place of the first, which may take what is typed too early with it.
+        await terminal.WriteAsync("echo rea\"\"dy; exec bash -i\r"u8.ToArray(), CancellationToken.None);
+        await UntilHeardAsync(terminal, "ready");
+        await Task.Delay(500);
+        await DoAsync(terminal, "true");
+        for (int i = 0; i < 100 && !await ShellAsync(); i++) await Task.Delay(50);
+        Assert.True(await ShellAsync(), "another shell");
+    });
+
+    /// <summary>
+    /// A shell is in front during its whole login, and what is typed then goes to whatever that turns into. Its profile runs
+    /// a program, then one that sets the terminal the way a shell does at its prompt, and then it asks something, as some do.
+    /// </summary>
+    [SshdTheory]
+    [InlineData("bash -i", ".bashrc", "read x; read -n 1 x")]
+    [InlineData("zsh -i", ".zshrc", "read x; read -k 1 x")]
+    [InlineData("fish -i", ".config/fish/config.fish", "")]
+    [InlineData("ash -i", ".profile", "read x")]
+    [InlineData("dash -i", ".profile", "read x")]
+    [InlineData("mksh -i", ".profile", "read x")]
+    [InlineData("ksh93 -i", ".profile", "read x; set -o emacs && read x")]
+    public Task AShellThatIsBusyWithItsProfile_DoesNotWaitForCommands(string shell, string profile, string questions) => InOwnFolderAsync(async folder =>
+    {
+        // Not every server these run against has them all.
+        string program = shell[..shell.IndexOf(' ')];
+        if ((await OutsideAsync($"command -v {program} || true")).Length == 0) return;
+
+        await using SshTransport terminal = await TerminalAsync();
+        Task<bool?> WaitsAsync() => terminal.Files.DoesShellWaitAsync(CancellationToken.None).WaitAsync(Patience);
+        Task TypeAsync(string text) => terminal.WriteAsync(Encoding.UTF8.GetBytes(text), CancellationToken.None).AsTask();
+
+        // Each step says that it has begun, and ends once it is told to: the programs through a pipe, the questions with a key.
+        string[] steps = [$"cat {folder}/pipe", $"stty raw -echo; cat {folder}/pipe; stty sane", .. questions.Split("; ", StringSplitOptions.RemoveEmptyEntries)];
+        string lines = string.Join('\n', steps.Select((step, i) => $"echo st''ep-{i}\n{step}"));
+        await OutsideAsync($"mkdir -p {folder}/.config/fish; mkfifo {folder}/pipe; cat > {folder}/{profile} <<'EOF'\n{lines}\nEOF");
+        await DoAsync(terminal, "true");
+        await TypeAsync($"exec env HOME={folder} ENV={folder}/.profile {shell}\r");
+
+        // fish asks the terminal what it is, and waits for the answer before it shows its prompt.
+        var heard = new StringBuilder();
+        Task listening = ListenAsync();
+        for (int i = 0; i < steps.Length; i++)
+        {
+            await UntilSaidAsync("step-" + i);
+            await Task.Delay(200);
+            Assert.False(await WaitsAsync(), steps[i]);
+            if (steps[i].Contains("cat", StringComparison.Ordinal)) await OutsideAsync($"echo > {folder}/pipe");
+            else await TypeAsync(" \r");
+        }
+
+        await UntilWaitsAsync();
+        // Some of them sleep themselves, without another program in front.
+        await TypeAsync("echo re\"\"ady; sleep 100\r");
+        await UntilSaidAsync("ready");
+        Assert.False(await WaitsAsync(), "a command");
+        await TypeAsync("\u0003");
+        await UntilWaitsAsync();
+
+        string Heard()
+        {
+            lock (heard) return heard.ToString();
+        }
+
+        async Task ListenAsync()
+        {
+            byte[] buffer = new byte[4096];
+            int answered = 0;
+            while (await terminal.ReadAsync(buffer, CancellationToken.None) is > 0 and int count)
+            {
+                lock (heard) heard.Append(Encoding.UTF8.GetString(buffer, 0, count));
+                for (int asked = Regex.Count(Heard(), @"\u001b\[0?c"); answered < asked; answered++) await TypeAsync("\u001b[?62;22c");
+            }
+        }
+
+        async Task UntilSaidAsync(string wanted)
+        {
+            for (int i = 0; i < 400 && !Heard().Contains(wanted, StringComparison.Ordinal); i++) await Task.Delay(50);
+            Assert.True(Heard().Contains(wanted, StringComparison.Ordinal), $"Waited in vain for {wanted}, heard: {Heard()} {listening.Exception}");
+        }
+
+        async Task UntilWaitsAsync()
+        {
+            // Once is enough: a shell may draw its prompt anew right after, and is busy with that for a moment.
+            for (int i = 0; i < 100; i++)
+            {
+                if (await WaitsAsync() == true) return;
+                await Task.Delay(50);
+            }
+
+            string state = await OutsideAsync($"for p in $(pgrep {program}); do cat /proc/$p/stat; tr '\\0' ' ' < /proc/$p/cmdline; stty -a < /proc/$p/fd/0; done 2>&1; true");
+            Assert.Fail($"No prompt, heard: {JsonSerializer.Serialize(Heard())}\n{state}");
+        }
     });
 
     [SshdFact]

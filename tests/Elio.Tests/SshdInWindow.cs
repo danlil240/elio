@@ -9,10 +9,11 @@ namespace Elio.Tests;
 internal static class SshdInWindow
 {
     /// <summary>Opens a terminal on the server, whose key and password are known, and takes it all away again after the test.</summary>
-    public static void Open(WindowDriver window, Action<TerminalPane> test)
+    public static void Open(WindowDriver window, Action<TerminalPane> test, Action<HostEntry>? change = null)
     {
         SshdTarget target = SshdTarget.FromEnvironment()!;
         var host = new HostEntry { Name = "a server", Address = target.Host, Port = target.Port, User = target.User, AutoReconnect = false };
+        change?.Invoke(host);
         HostKeyInfo? key = null;
         Finish(window, SshCommandRunner.RunAsync([target.Endpoint()], "true", (_, seen) =>
         {

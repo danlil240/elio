@@ -277,4 +277,43 @@ public class FtpTransferTests : TempDataDirectoryTest
         Assert.Equal(content, second["/a.bin"]!.Content);
         Assert.Contains("APPE /a.bin.eliopart", second.Commands);
     }
+
+    // What a server has taken of a file that broke off can take it a while to write down. What is added to the file before
+    // that is over ends up in the middle of it. A file whose end is not heard of in time is begun again under the same name.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACopyThatBreaks_IsWholeAlthoughTheServerIsStillWritingWhatItHad(bool endsInTime)
+    {
+        const long Sent = 7 * 256 * 1024;
+        const string Look = "MLST /a.bin", GoOn = "APPE /a.bin.eliopart", Drop = "DELE /a.bin.eliopart", Begin = "STOR /a.bin.eliopart";
+        TransferJob? job = null;
+        FtpServer? writing = null;
+        using var second = new FtpServer
+        {
+            // The last of what it was sent before the accident stays with it until a moment after Elio has come back, or
+            // until Elio waits for it no longer.
+            Keeping = async passed =>
+            {
+                if (passed < Sent - 100_000) return;
+                while (!writing!.Commands.Any(c => c is GoOn or Drop) && !(endsInTime && writing.Commands.Count(c => c == Look) > 1)) await Task.Delay(5);
+                if (!writing.Commands.Any(c => c is GoOn or Drop)) await Task.Delay(300);
+            },
+        };
+        writing = second;
+        using var first = new FtpServer { Accident = (2_000_000, FtpAccident.LosesEverything), AccidentWaitsFor = () => job?.DoneBytes >= Sent };
+        byte[] content = Bytes(6_000_000);
+        first.Put("/a.bin", new FtpNode { Content = content });
+        FtpSharing one = Share(first), two = new(cancellation => FtpConnection.ConnectAsync(second.Aim(patience: endsInTime ? 10 : 3), cancellation));
+        await using var queue = new TransferQueue(async cancellation => await one.ConnectAsync(cancellation), async cancellation => await two.ConnectAsync(cancellation));
+
+        job = queue.Copy([new RemoteEntry("a.bin", "/a.bin", content.Length, DateTime.UtcNow, false, false, "rw-r--r--")], "/");
+        await CompletedAsync(job);
+
+        Assert.Equal(content, second["/a.bin"]!.Content);
+        Assert.Equal(endsInTime, second.Commands.Contains(GoOn));
+
+        // An empty file first, to see whether it can be renamed, and then the file. A third time only if it was begun again.
+        Assert.Equal(endsInTime ? 2 : 3, second.Commands.Count(c => c == Begin));
+    }
 }
