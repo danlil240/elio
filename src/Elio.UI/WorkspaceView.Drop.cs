@@ -89,7 +89,7 @@ public sealed partial class WorkspaceView
         }, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
-    /// <summary>With nothing open yet there is no pane to drop on, so the empty window takes the server as a new tab.</summary>
+    /// <summary>With nothing open there is no pane to drop on, so the empty window takes the server as a new tab.</summary>
     private void AcceptServersWhenEmpty()
     {
         DragDrop.SetAllowDrop(_content, true);

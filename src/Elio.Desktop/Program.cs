@@ -81,7 +81,7 @@ internal static partial class Program
             }));
 
             // The window is up and listening, so what this launch asked for can be done now. A first launch with
-            // nothing asked for shows the window as it is.
+            // nothing asked for brings back the tabs of last time, or opens a local shell.
             if (request.Kind != LaunchKind.NewTab) AppServices.Launch(request);
 
             if (AppServices.Settings.SummonKey is not { Length: > 0 } keys) return;

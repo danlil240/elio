@@ -738,9 +738,12 @@ public sealed partial class WorkspaceView : UserControl
 
     // Brings the server list back, from the corner it leaves to the tabs.
     private readonly Button _showServers;
-    private readonly Panel _content = new();
-    private readonly TextBlock _empty = new() { Text = AppServices.MobileLayout ? L.T("Tap a server in the list to connect.") : L.T("Double-click a server on the left to connect."), Foreground = ElioColors.TextMuted, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
-    private readonly Control _emptyState;
+
+    // Painted, if with nothing, so that a server can be dropped anywhere on it while no tab is open.
+    private readonly Panel _content = new() { Background = ElioColors.Transparent };
+
+    // All there is to see with no tab open: how to get one.
+    private readonly TextBlock _empty = new() { Text = AppServices.MobileLayout ? L.T("Tap a server in the list to connect.") : L.T("Double-click a server on the left to connect."), Foreground = ElioColors.TextMuted, FontSize = 13, MaxWidth = 300, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Tag = "nothing-open" };
     private readonly Dictionary<Guid, string> _sessionSecrets = [];
 
     // What of that goes into the vault as well, as soon as a login with it has worked.
@@ -819,7 +822,6 @@ public sealed partial class WorkspaceView : UserControl
             Child = new DockPanel { Children = { _showServers, _tabTrack } },
         };
 
-        _emptyState = BuildWelcome();
         AcceptServersWhenEmpty();
         _titleBar.PointerPressed += (_, e) =>
         {
@@ -1021,77 +1023,6 @@ public sealed partial class WorkspaceView : UserControl
         _updateBar.Padding = new Thickness(12, 4, 4, 4);
         _updateBar.Child = row;
         _updateBar.IsVisible = true;
-    }
-
-    /// <summary>What the window shows before anything is open: the app's name and the few things worth doing first.</summary>
-    private StackPanel BuildWelcome()
-    {
-        Border Choice(string icon, string text, string action, bool first)
-        {
-            var row = ElioStyle.Fading(new Border
-            {
-                CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(10, 8),
-                Background = ElioColors.Transparent,
-                Cursor = new Cursor(StandardCursorType.Hand),
-                Tag = "welcome-" + action,
-                Child = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 12,
-                    Children =
-                    {
-                        new Border
-                        {
-                            Width = 30,
-                            Height = 30,
-                            CornerRadius = new CornerRadius(8),
-                            Background = first ? ElioColors.Accent : ElioColors.Control,
-                            Child = ElioStyle.Icon(icon, first ? ElioColors.AccentText : ElioColors.Text, 16, 1.5),
-                        },
-                        new TextBlock { Text = text, Foreground = ElioColors.Text, FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center },
-                    },
-                },
-            });
-            ElioStyle.HoverFill(row, () => ElioColors.Transparent);
-            row.PointerPressed += (_, e) =>
-            {
-                e.Handled = true;
-                RunCommand?.Invoke(action);
-            };
-            return row;
-        }
-
-        var mark = new Border
-        {
-            Width = 64,
-            Height = 64,
-            CornerRadius = new CornerRadius(16),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            BoxShadow = ElioStyle.PopoverShadow,
-            Background = ElioColors.Accent,
-            Child = ElioStyle.Mark(64, ElioColors.AccentText, ElioColors.AccentText),
-        };
-
-        _empty.FontSize = 13;
-        _empty.Margin = new Thickness(0, 0, 0, 10);
-        return new StackPanel
-        {
-            Spacing = 4,
-            Width = 300,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                mark,
-                new TextBlock { Text = "elio", FontSize = 26, FontWeight = FontWeight.Bold, FontFamily = new FontFamily("Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace"), Foreground = ElioColors.Text, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) },
-                _empty,
-                Choice(ElioStyle.IconTerminal, L.T("Local shell"), "local-shell", first: true),
-                Choice(ElioStyle.IconPlus, L.T("Add server"), "add-server", first: false),
-                Choice(ElioStyle.IconFolderPlus, L.T("Import OpenSSH config"), "import-ssh", first: false),
-                Choice(ElioStyle.IconSearch, L.T("Command palette"), "palette", first: false),
-            },
-        };
     }
 
     private void OnSettingsChanged()
@@ -2954,7 +2885,7 @@ public sealed partial class WorkspaceView : UserControl
         else
         {
             _broadcastBar.IsVisible = false;
-            _content.Children.Add(_emptyState);
+            _content.Children.Add(_empty);
         }
 
         RebuildTabStrip();

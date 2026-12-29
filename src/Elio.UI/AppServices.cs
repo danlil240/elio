@@ -63,6 +63,9 @@ public static class AppServices
 
     private static LaunchRequest? _pendingLaunch;
 
+    /// <summary>Whether a request to open something waits for Elio to be unlocked.</summary>
+    internal static bool LaunchWaits => _pendingLaunch is not null;
+
     /// <summary>
     /// Asks the device to check who is holding it, with its fingerprint, face or passcode, showing the given reason.
     /// True only if the check succeeded. Set by a platform head that can do it; null elsewhere, and then there is no app lock.

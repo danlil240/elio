@@ -48,7 +48,7 @@ public static class WorkspaceLayouts
             return new PaneLayout { Horizontal = pane.Horizontal, Ratio = pane.Ratio, First = first, Second = second };
         }
 
-        // A pane with no server is the welcome screen or someone else's shared terminal: nothing to come back to.
+        // A pane with no server is someone else's shared terminal: nothing to come back to.
         if (pane.HostId is not Guid id) return null;
 
         bool here = exists(id);

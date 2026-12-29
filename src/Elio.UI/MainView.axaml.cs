@@ -324,8 +324,6 @@ public partial class MainView : UserControl
             case "palette": _ = ShowPaletteAsync(); break;
             case "new-tab": _ = ShowHostPickerAsync(); break;
             case "local-shell": OpenLocalShell(); break;
-            case "add-server": _ = HostList.AddAsync(); break;
-            case "import-ssh": ShowImportResult(L.T("OpenSSH import"), HostList.ImportSshConfig); break;
             case "settings": _ = ShowSettingsAsync(); break;
             case "sync": _ = ShowSyncAsync(); break;
             case "keychain": _ = ShowKeychainAsync(); break;
@@ -337,7 +335,7 @@ public partial class MainView : UserControl
             case "font-larger": ChangeFontSize(AppServices.Settings.FontSize + 1); break;
             case "font-smaller": ChangeFontSize(AppServices.Settings.FontSize - 1); break;
             case "font-reset": ChangeFontSize(DefaultFontSize); break;
-            case "new-window": (TopLevel.GetTopLevel(this) as MainWindow)?.OpenAnother(); break;
+            case "new-window": (TopLevel.GetTopLevel(this) as MainWindow)?.OpenAnother().View.OpenLocalShell(); break;
             case "fullscreen": (TopLevel.GetTopLevel(this) as MainWindow)?.ToggleFullScreen(); break;
         }
     }

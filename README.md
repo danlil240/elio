@@ -34,9 +34,7 @@ Elio is one native app on every platform. There is no Electron and no web view i
 
 **Get Elio.** Builds for Windows, Linux and Android (an APK for 64-bit ARM, which is nearly every phone) are on [this fork's releases page](https://github.com/danlil240/elio/releases/latest), each with its SHA-256 in `SHA256SUMS`, and keep themselves up to date. For anything else, build it as described in [Building from source](#building-from-source). The original project's releases, its package managers and Google Play have the original Elio.
 
-**First run.** The window opens with the server list on the left and four ways to begin in the middle: **Local shell**, **Add server**, **Import OpenSSH config** and **Command palette**.
-
-![The welcome screen, offering Local shell, Add server, Import OpenSSH config and Command palette](docs/screenshots/welcome-dark.webp)
+**First run.** The window opens with the server list on the left and a local shell beside it, ready to type in. So does every later start that has no tabs to bring back, and **New window**. **Default local shell** in Settings says which shell it is.
 
 **Add a server.** Press **+** at the top of the sidebar (or run **Add server** from the palette). Choose the type (SSH, Telnet, serial port, a local command, a desktop over RDP or VNC, or the files of an FTP server), give it a name, an address and a user name, and optionally a private key file, a group, tags and notes of your own. **Advanced** holds the SSH agent, Kerberos, agent and X11 forwarding, Mosh, automatic reconnect, jump hosts, port forwards, a login script and a remote command. If you already have servers in `~/.ssh/config` or PuTTY, import them instead.
 
@@ -178,7 +176,7 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 
 **tmux, natively.** Run `tmux -CC` (or `tmux -CC attach`) on a server and its windows become Elio tabs and its panes Elio panes, with Elio's own scrolling, selection and splits. Detach, and they are waiting when you attach again from anywhere. This works over SSH and Telnet and in local shells on macOS and Linux; a local shell on Windows goes through the Windows console, which tmux cannot talk through.
 
-**Local shells.** Found automatically and opened from the terminal button above the server list; the arrow beside it lists them all. **Default local shell** in Settings says which one the button opens, a shell of your own among them. While there is no server or device yet, they are also listed under **This computer** in the sidebar. They are PowerShell, Command Prompt, WSL distributions, Git Bash, Cygwin, MSYS2 and Cmder on Windows; your login shell and the ones in `/etc/shells` elsewhere.
+**Local shells.** Found automatically and opened from the terminal button above the server list; the arrow beside it lists them all. **Default local shell** in Settings says which one the button opens, and Elio itself when it starts with no tabs to bring back. It can be a shell of your own. While there is no server or device yet, they are also listed under **This computer** in the sidebar. They are PowerShell, Command Prompt, WSL distributions, Git Bash, Cygwin, MSYS2 and Cmder on Windows; your login shell and the ones in `/etc/shells` elsewhere.
 
 **Shells of your own.** For any other shell, such as TCC or MinGW's Bash, or one of the above with options of its own, choose **Add a shell of your own** under that arrow or in the palette. Give it a name, the command with its arguments, and if you like a starting folder and environment variables. It is in the arrow's menu from then on, and **Edit** and **Delete** in that menu change it or take it away. Tick **Show it in the server list too** to have it among your servers as well, where it can be put into a group and copied like the rest.
 
