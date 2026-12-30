@@ -34,7 +34,7 @@ dotnet workload install android ios
 dotnet test tests/Elio.Tests
 ```
 
-The tests need no workloads, no network and no terminal engine, and they never touch your own Elio data: each run points Elio's data folder at a temporary one. They run on Windows, Linux and macOS in CI, and every pull request has to pass them on all three.
+The tests need no workloads, no network and no terminal engine, and they never touch your own Elio data: each run points Elio's data folder at a temporary one. They run on Windows, Linux and macOS in CI, and every pull request has to pass them on all three. In a fork, CI leaves macOS out.
 
 Add a test with your change wherever the change can be tested without a window or a network: parsing, file handling, the vault, sync, importers, the updater and so on. `tests/Elio.Tests` has many examples. A bug fix is best sent with the test that failed before it.
 

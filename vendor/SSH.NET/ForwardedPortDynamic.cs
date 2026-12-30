@@ -372,6 +372,13 @@ namespace Renci.SshNet
 
         private static void CloseClientSocket(Socket clientSocket)
         {
+            // Elio: no socket comes with a connection that failed before it was taken, as one can when the port stops. The
+            // error it was then ended the whole program, because this runs on a thread of the pool.
+            if (clientSocket is null)
+            {
+                return;
+            }
+
             if (clientSocket.Connected)
             {
                 try
