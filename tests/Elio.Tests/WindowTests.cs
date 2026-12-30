@@ -43,10 +43,9 @@ public sealed class WindowTests(WindowFixture app)
         Assert.Null(window.Dialogs.CurrentDialog);
         Assert.False(Assert.Single(window.Tagged<Border>("lock-screen")).IsVisible);
 
-        // The ways in to everything else are there, and the empty workspace offers what to do first.
+        // The ways in to everything else are there, and the empty workspace says how to open something.
         foreach (string action in (string[])["settings", "sync", "workspaces", "keychain", "shortcuts", "palette"]) window.Find<Button>("footer-" + action);
-        window.Find<Border>("welcome-add-server");
-        window.Find<Border>("welcome-palette");
+        window.Find<TextBlock>("nothing-open");
         Assert.Empty(window.View.Workspace.Tabs);
     });
 
@@ -268,7 +267,7 @@ public sealed class WindowTests(WindowFixture app)
         try
         {
             // Without an address the dialog saves nothing, says what is missing, and stays.
-            window.Click(window.Find<Border>("welcome-add-server"));
+            window.Click(window.Find<Button>("add-server"));
             window.Type(window.Find<TextBox>("name", window.Dialogs), name);
             window.Click(window.Find<Button>("primary", window.Dialogs));
             Assert.True(window.Dialogs.IsVisible);

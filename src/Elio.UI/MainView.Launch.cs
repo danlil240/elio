@@ -10,12 +10,31 @@ namespace Elio.UI;
 public partial class MainView
 {
     /// <summary>Opens what was asked for, in this view. Called through <see cref="AppServices.Launch"/>, which says which view that is.</summary>
-    internal void HandleLaunch(LaunchRequest request) => Dispatcher.UIThread.Post(() =>
+    internal void HandleLaunch(LaunchRequest request)
     {
-        // The window may have closed before its turn came. What was asked for is then for another one.
-        if (Closed.IsCompleted) AppServices.Launch(request);
-        else _ = HandleLaunchAsync(request);
-    });
+        _askedToOpen = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            // The window may have closed before its turn came. What was asked for is then for another one.
+            if (Closed.IsCompleted) AppServices.Launch(request);
+            else _ = HandleLaunchAsync(request);
+        });
+    }
+
+    // Whether this view was asked to open something. That may still be on its way, with no tab to show for it yet.
+    private bool _askedToOpen;
+
+    /// <summary>
+    /// What the first window does once it is up: it brings back the tabs from last time, and opens a local shell if there
+    /// are none and Elio was not started to open something else.
+    /// </summary>
+    public async Task StartAsync()
+    {
+        await OpenVaultThenRestoreAsync();
+        if (Closed.IsCompleted || Workspace.Tabs.Count > 0 || _askedToOpen || AppServices.LaunchWaits) return;
+
+        OpenLocalShell();
+    }
 
     private async Task HandleLaunchAsync(LaunchRequest request)
     {

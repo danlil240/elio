@@ -199,6 +199,7 @@ public sealed partial class HostListView : UserControl
         _filter.TextChanged += (_, _) => Rebuild();
 
         Button add = HeaderButton(ElioStyle.IconPlus, L.T("Add server"));
+        add.Tag = "add-server";
         add.Click += async (_, _) => await AddAsync();
         Button addGroup = HeaderButton(ElioStyle.IconFolderPlus, L.T("Add group"));
         addGroup.Click += async (_, _) => await AddGroupAsync(null);

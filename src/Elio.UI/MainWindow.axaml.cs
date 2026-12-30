@@ -28,8 +28,13 @@ public partial class MainWindow : Window
             AppServices.Sync.OnActivated();
         };
 
-        // Otherwise the search box takes the focus, and its ring is the first thing anyone sees.
-        Opened += (_, _) => FocusManager?.Focus(null);
+        // What was opened before the window was up could not take the keyboard yet, so it gets it now. With nothing open the
+        // search box would take the focus, and its ring would be the first thing anyone sees.
+        Opened += (_, _) =>
+        {
+            FocusManager?.Focus(null);
+            if (!View.Dialogs.IsVisible && !AppServices.Lock.HidesContent) View.Workspace.FocusActive();
+        };
         WatchPlace();
     }
 
@@ -61,7 +66,12 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Opens another window of the same size, with nothing in it yet.</summary>
-    public void OpenAnother() => OneLikeThis().Show();
+    public MainWindow OpenAnother()
+    {
+        MainWindow window = OneLikeThis();
+        window.Show();
+        return window;
+    }
 
     private MainWindow OneLikeThis()
     {

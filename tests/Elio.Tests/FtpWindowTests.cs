@@ -115,7 +115,7 @@ public sealed class FtpWindowTests(WindowFixture app) : IDisposable
         string name = "mirror-" + Unique();
         With([], null, (window, _) =>
         {
-            window.Click(window.Find<Border>("welcome-add-server"));
+            window.Click(window.Find<Button>("add-server"));
             window.Settle();
             ComboBox kind = window.Find<ComboBox>("kind", window.Dialogs);
             Assert.Empty(window.All<ComboBox>("ftp-encryption", window.Dialogs));

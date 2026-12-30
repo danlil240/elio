@@ -10,8 +10,8 @@ namespace Elio.UI;
 public partial class MainView
 {
     /// <summary>
-    /// What the first window does once it is up. A vault behind a password is asked for before the tabs from last
-    /// time come back, so that their servers find their saved passwords instead of asking for each one.
+    /// Opens the vault and brings back the tabs from last time. A vault behind a password is asked for before they come
+    /// back, so that their servers find their saved passwords instead of asking for each one.
     /// </summary>
     public async Task OpenVaultThenRestoreAsync()
     {

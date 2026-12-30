@@ -104,7 +104,7 @@ public partial class App : Application
                 AnnounceWindow(window);
                 window.View.ShowServers(!AppServices.LoadLayout().ServersHidden);
                 if (OperatingSystem.IsMacOS()) desktop.ShutdownRequested += (_, e) => AskBeforeQuitting(desktop, e);
-                _ = window.View.OpenVaultThenRestoreAsync();
+                _ = window.View.StartAsync();
                 if (CrashLog.TakeUnseen() is string report)
                     window.View.Workspace.ShowNotice(Elio.Core.L.T("Elio closed unexpectedly last time. A report was saved on this computer, and nothing was sent anywhere: {0}", report));
                 break;
