@@ -19,6 +19,9 @@ internal static class AtomicFile
     private const int MostTries = 10;
     private static readonly TimeSpan LongerEachTime = TimeSpan.FromMilliseconds(11);
 
+    // How it waits between two tries. A test lets go of the file here, and so does not depend on how quick the computer is.
+    internal static Action<TimeSpan> Wait { get; set; } = Thread.Sleep;
+
     /// <summary>Either fully replaces the file or leaves it untouched, and keeps the previous version beside it.</summary>
     public static void Write(string path, Action<Stream> write)
     {
@@ -42,7 +45,7 @@ internal static class AtomicFile
             }
             catch (Exception ex) when (OperatingSystem.IsWindows() && tries < MostTries && ex is IOException or UnauthorizedAccessException)
             {
-                Thread.Sleep(LongerEachTime * tries);
+                Wait(LongerEachTime * tries);
             }
         }
     }
