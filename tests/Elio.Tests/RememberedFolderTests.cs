@@ -108,8 +108,9 @@ public sealed class RememberedFolderTests(WindowFixture app)
     [InlineData(true, null, false)]
     public void OnlyAShellThatWaitsIsTakenBack(bool script, bool? waits, bool typed) => app.Run(window =>
     {
+        // Only where nothing is to be typed does this run out. Elsewhere a busy computer may need more than a second.
         TimeSpan patience = WorkspaceView.LoginPatience;
-        WorkspaceView.LoginPatience = TimeSpan.FromSeconds(1);
+        if (!typed) WorkspaceView.LoginPatience = TimeSpan.FromSeconds(1);
         TerminalPane pane = Restored(window, Server(script ? "cd /tmp" : null), "/srv/it's here");
         string first = script ? "cd /tmp\r" : string.Empty;
         try
@@ -149,6 +150,9 @@ public sealed class RememberedFolderTests(WindowFixture app)
             Connected(window, pane, (_, _) =>
             {
                 for (long end = Environment.TickCount64 + 900; Environment.TickCount64 < end; Thread.Sleep(10)) window.Settle();
+
+                // Had it run from the start, it would be over by now. What is left takes a busy computer longer than that.
+                WorkspaceView.LoginPatience = patience;
             }, transport => Assert.Equal(" cd '/srv/it'\\''s here'\r", Heard(window, transport)));
         }
         finally

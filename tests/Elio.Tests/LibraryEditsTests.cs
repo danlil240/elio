@@ -146,17 +146,33 @@ public sealed class LibraryEditsTests : TempDataDirectoryTest
     [Theory]
     [InlineData("hosts.json.bak", FileShare.ReadWrite | FileShare.Delete)]
     [InlineData("hosts.json", FileShare.ReadWrite)]
-    public async Task AFileThatAnotherProgramHoldsForAMoment_IsSavedAllTheSame(string held, FileShare share)
+    public void AFileThatAnotherProgramHoldsForAMoment_IsSavedAllTheSame(string held, FileShare share)
     {
         SaveTwice();
-        Task save;
-        using (new FileStream(Path.Combine(DataDirectory, held), FileMode.Open, FileAccess.Read, share))
+        Action<TimeSpan> wait = AtomicFile.Wait;
+        bool waited = false;
+        using (var other = new FileStream(Path.Combine(DataDirectory, held), FileMode.Open, FileAccess.Read, share))
         {
-            save = Task.Run(() => Stores.Hosts().Save(new HostLibrary { Hosts = [Host("new", Later)] }));
-            await Task.WhenAny(save, Task.Delay(50));
+            // The other program lets go once the first try has failed, and not after some time: a busy computer can take
+            // longer over that than Elio goes on trying.
+            AtomicFile.Wait = time =>
+            {
+                waited = true;
+                other.Dispose();
+                wait(time);
+            };
+            try
+            {
+                Stores.Hosts().Save(new HostLibrary { Hosts = [Host("new", Later)] });
+            }
+            finally
+            {
+                AtomicFile.Wait = wait;
+            }
         }
 
-        await save;
+        // Elsewhere an open file can be replaced, and the first try does it.
+        Assert.Equal(OperatingSystem.IsWindows(), waited);
         Assert.Equal("new", Assert.Single(Stores.Hosts().Load().Hosts).Name);
     }
 
