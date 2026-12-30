@@ -243,20 +243,37 @@ public static class AppServices
     /// <summary>The commands on this computer's path, read once and shared by every terminal that runs here.</summary>
     public static CommandIndex LocalCommands => _localCommands ??= CommandIndex.ForThisComputer();
 
-    public static TerminalAppearance Appearance => new(
+    // Keep the working copy until the user saves a new choice. Editing a file cannot affect an open terminal.
+    internal static HighlightScheme? OutputScheme { get; set; } = LoadOutputScheme();
+
+    private static HighlightScheme? LoadOutputScheme()
+    {
+        if (Settings.HighlightSchemeFile is not string file) return null;
+        try { return HighlightSchemes.Read(HighlightSchemes.Folder, file); }
+        catch (Exception ex) when (HighlightSchemes.FileProblem(ex))
+        {
+            // Settings keeps the filename and shows the problem the next time it opens.
+            return null;
+        }
+    }
+
+    public static TerminalAppearance Appearance =>
+        AppearanceFor(TerminalTheme.Named(Settings.FollowSystemTheme && !SystemIsDark ? Settings.LightTheme : Settings.Theme));
+
+    private static TerminalAppearance AppearanceFor(TerminalTheme theme) => new(
         Settings.FontSize,
         Settings.Ligatures,
-        TerminalTheme.Named(Settings.FollowSystemTheme && !SystemIsDark ? Settings.LightTheme : Settings.Theme),
+        theme,
         Settings.CopyOnSelect,
-        Settings.RightClickPaste,
-        _highlights ??= CompileHighlights(),
+        RightClickRules.Of(Settings),
+        OutputScheme?.Resolve(theme) ?? (_highlights ??= CompileHighlights(Settings.Highlights)),
         Settings.FontFamily,
         Settings.ScrollbackLines,
         Settings.CursorShape,
         Settings.CursorBlink,
         SeeThrough.Fraction(Settings.BackgroundOpacity, MobileLayout),
         Settings.LineTimes,
-        Settings.LineNumbers);
+        Settings.LineNumbers) { HighlightText = OutputScheme is not null || Settings.HighlightText };
 
     /// <summary>Whether the operating system is set to dark. True where that cannot be told, since dark is Elio's own look.</summary>
     public static bool SystemIsDark =>
@@ -285,10 +302,10 @@ public static class AppServices
         if (toSend) Sync.Schedule();
     }
 
-    private static List<(Regex Pattern, uint Color)> CompileHighlights()
+    internal static List<(Regex Pattern, uint Color)> CompileHighlights(IEnumerable<HighlightRule> rules)
     {
         var compiled = new List<(Regex Pattern, uint Color)>();
-        foreach (HighlightRule rule in Settings.Highlights)
+        foreach (HighlightRule rule in rules)
         {
             try
             {

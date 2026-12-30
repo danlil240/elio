@@ -32,6 +32,8 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.EditorFontSize),
         nameof(AppSettings.ScrollbackLines),
         nameof(AppSettings.BackgroundOpacity),
+        nameof(AppSettings.HighlightText),
+        nameof(AppSettings.HighlightSchemeFile),
         nameof(AppSettings.AiPanelWidth),
         nameof(AppSettings.ServerListWidth),
         nameof(AppSettings.DownloadLimitKb),
@@ -99,6 +101,7 @@ public sealed class SyncedSettingsTests
         LineNumbers = true,
         CopyOnSelect = true,
         RightClickPaste = true,
+        RightClickCopiesSelection = true,
         GroupTabsByRepository = true,
         SuggestCommands = false,
         HighlightCommands = false,
@@ -259,6 +262,41 @@ public sealed class SyncedSettingsTests
         Assert.False(SyncedSettings.Write(settings, name, value));
 
         Assert.Equal(before, JsonSerializer.Serialize(settings));
+    }
+
+    // Feature: right-click-copy-or-paste, Property 7: A synced value that cannot be used changes nothing
+    // Validates: Requirements 6.3
+    [Theory]
+    [InlineData("")]
+    [InlineData("1")]
+    [InlineData("0")]
+    [InlineData("TRUE")]
+    [InlineData("True")]
+    [InlineData("yes")]
+    [InlineData(" true")]
+    [InlineData("true ")]
+    [InlineData(null)]
+    public void ARightClickValueThatIsNotTrueOrFalse_ChangesNothing(string? text)
+    {
+        AppSettings settings = Customized();
+        string before = JsonSerializer.Serialize(settings);
+
+        Assert.False(SyncedSettings.Write(settings, nameof(AppSettings.RightClickCopiesSelection), text));
+        Assert.False(SyncedSettings.Write(settings, nameof(AppSettings.RightClickCopiesSelection), new string('x', 300)));
+
+        Assert.Equal(before, JsonSerializer.Serialize(settings));
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void ARightClickValueOfTrueOrFalse_IsTaken(string text, bool expected)
+    {
+        var settings = new AppSettings { RightClickCopiesSelection = !expected };
+
+        Assert.True(SyncedSettings.Write(settings, nameof(AppSettings.RightClickCopiesSelection), text));
+
+        Assert.Equal(expected, settings.RightClickCopiesSelection);
     }
 
     [Fact]
@@ -682,5 +720,73 @@ public sealed class SyncedSettingsTests
         Assert.Equal(Now, back.Settings!["Theme"].ChangedUtc);
         Assert.Null(back.Settings["FontFamily"].Value);
         Assert.Equal(default, back.Settings["FontFamily"].ChangedUtc);
+    }
+
+    // Feature: right-click-copy-or-paste, Property 6: The choice survives saving and syncing
+    // Validates: Requirements 6.1, 6.2
+    [Theory]
+    [InlineData(RightClickAction.ShowMenu)]
+    [InlineData(RightClickAction.Paste)]
+    [InlineData(RightClickAction.CopyOrPaste)]
+    public void TheRightClickChoice_SurvivesTheSettingsFile(RightClickAction action)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "elio-rightclick-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string path = Path.Combine(folder, "settings.json");
+            var settings = new AppSettings();
+            RightClickRules.Set(settings, action);
+
+            new JsonFileStore<AppSettings>(path, CoreJsonContext.Default.AppSettings).Save(settings);
+            AppSettings back = new JsonFileStore<AppSettings>(path, CoreJsonContext.Default.AppSettings).Load();
+
+            Assert.Equal(action, RightClickRules.Of(back));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // Feature: right-click-copy-or-paste, Property 6: The choice survives saving and syncing
+    // Validates: Requirements 6.1, 6.2
+    [Theory]
+    [InlineData(RightClickAction.ShowMenu)]
+    [InlineData(RightClickAction.Paste)]
+    [InlineData(RightClickAction.CopyOrPaste)]
+    public void TheRightClickChoice_SurvivesSyncing(RightClickAction action)
+    {
+        var sent = new AppSettings();
+        RightClickRules.Set(sent, action);
+        var received = new AppSettings { RightClickPaste = action == RightClickAction.ShowMenu, RightClickCopiesSelection = action == RightClickAction.ShowMenu };
+
+        foreach (var (name, value) in SyncedSettings.Read(sent)) Assert.True(SyncedSettings.Write(received, name, value), name);
+
+        Assert.Equal(action, RightClickRules.Of(received));
+    }
+
+    // Feature: right-click-copy-or-paste, Property 6: The choice survives saving and syncing
+    // Validates: Requirements 6.1, 6.2
+    [Theory]
+    [InlineData("""{ "SchemaVersion": 1, "RightClickPaste": true }""", RightClickAction.Paste)]
+    [InlineData("""{ "SchemaVersion": 1, "RightClickPaste": false }""", RightClickAction.ShowMenu)]
+    [InlineData("""{ "SchemaVersion": 1 }""", RightClickAction.ShowMenu)]
+    public void ASettingsFileFromBeforeCopyOrPaste_KeepsItsChoice(string old, RightClickAction expected)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "elio-rightclick-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, "settings.json");
+            File.WriteAllText(path, old);
+
+            AppSettings loaded = new JsonFileStore<AppSettings>(path, CoreJsonContext.Default.AppSettings).Load();
+
+            Assert.Equal(expected, RightClickRules.Of(loaded));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
     }
 }

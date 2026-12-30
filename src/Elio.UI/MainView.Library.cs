@@ -63,6 +63,44 @@ public partial class MainView
         }
     }
 
+    private async Task ExportSessionsAsync()
+    {
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { CanSave: true } storage) return;
+        string title = L.T("Export SSH sessions");
+        int choice = await Dialogs.AskChoiceAsync(title, L.T("Choose a file format."), "MyXterm (.toml)", "MobaXterm (.mxtsessions)", "PuTTY (.reg)");
+        if (choice < 0) return;
+        var (format, extension) = choice switch
+        {
+            0 => (SessionFormat.MyXterm, "toml"),
+            1 => (SessionFormat.MobaXterm, "mxtsessions"),
+            _ => (SessionFormat.Putty, "reg")
+        };
+        var export = HostImport.ExportSessions(AppServices.Library, format);
+        if (export.Count == 0)
+        {
+            await Dialogs.ShowMessageAsync(title, L.T("No compatible sessions found."));
+            return;
+        }
+        string note = L.T("Export {0} direct SSH sessions? {1} skipped. Only names, addresses, ports, usernames and supported folders are included. Passwords, keys and other settings stay here.", export.Count, AppServices.Library.Hosts.Count - export.Count);
+        if (format == SessionFormat.Putty) note += " " + L.T("PuTTY has no folders. Applying the registry file can change existing sessions with the same names.");
+        if (!await Dialogs.ConfirmAsync(title, note, L.T("Export"))) return;
+        IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = title, SuggestedFileName = "elio-sessions." + extension, DefaultExtension = extension,
+            FileTypeChoices = [new FilePickerFileType(extension) { Patterns = ["*." + extension] }]
+        });
+        if (file is null) return;
+        try
+        {
+            await ChosenFile.WriteAsync(file, export.Data);
+            await Dialogs.ShowMessageAsync(title, L.T("Saved {0} servers. Passwords are not in the file.", export.Count));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await Dialogs.ShowMessageAsync(title, ErrorText.Of(ex));
+        }
+    }
+
     /// <summary>Asks for such a file and adds what is in it that is not here already.</summary>
     public async Task ImportServersAsync()
     {

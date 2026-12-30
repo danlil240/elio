@@ -51,6 +51,7 @@ public static class SyncedSettings
         Flag(nameof(AppSettings.LineNumbers), s => s.LineNumbers, (s, v) => s.LineNumbers = v),
         Flag(nameof(AppSettings.CopyOnSelect), s => s.CopyOnSelect, (s, v) => s.CopyOnSelect = v),
         Flag(nameof(AppSettings.RightClickPaste), s => s.RightClickPaste, (s, v) => s.RightClickPaste = v),
+        Flag(nameof(AppSettings.RightClickCopiesSelection), s => s.RightClickCopiesSelection, (s, v) => s.RightClickCopiesSelection = v),
         Flag(nameof(AppSettings.GroupTabsByRepository), s => s.GroupTabsByRepository, (s, v) => s.GroupTabsByRepository = v),
         Flag(nameof(AppSettings.SuggestCommands), s => s.SuggestCommands, (s, v) => s.SuggestCommands = v),
         Flag(nameof(AppSettings.HighlightCommands), s => s.HighlightCommands, (s, v) => s.HighlightCommands = v),

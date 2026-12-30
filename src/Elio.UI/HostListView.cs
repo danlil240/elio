@@ -637,13 +637,6 @@ public sealed partial class HostListView : UserControl
         return Directory.GetFiles(folder, Path.GetFileName(full)).Order(StringComparer.Ordinal).Select(File.ReadAllText).ToList();
     }
 
-    /// <summary>Adds the sessions saved in PuTTY. Returns a note for the user.</summary>
-    public string ImportPutty()
-    {
-        List<HostEntry> found = HostImport.FromPutty();
-        return found.Count == 0 ? L.T("No saved PuTTY sessions found.") : L.T("{0} new servers added.", Merge(found));
-    }
-
     /// <summary>Adds the sites saved in WinSCP on this computer. Returns a note for the user.</summary>
     public string ImportWinScp()
     {
