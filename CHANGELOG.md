@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.601] - 2026-12-30
+
+Everything in the original's 0.5.5, and the import from six more programs that it has added since.
+
+### Added
+
+- **Import servers** reads the saved sessions of Xshell, SecureCRT, WindTerm, FinalShell, Electerm and Tabby, with their folders and groups, and shows them before adding any. Jump hosts come along from SecureCRT, WindTerm, Electerm and Tabby. Passwords and keys kept inside the files are not read.
+- Preview sessions from MyXterm, PuTTY and MobaXterm before importing and export direct SSH sessions to these clients without keys or passwords.
+- **Output highlighting** in Settings can color the text that matches a rule. The background stays the default.
+- **Import a highlight scheme** in the command palette adds a JSON file with its own colors, keywords and regular expressions to **Output highlighting**.
+- A **Right click** choice in Settings, with **Copy the selection, or paste when nothing is selected**. It works as in Windows Terminal: a right click on a selection copies it and clears it, and a right click with nothing selected pastes. It works with or without **Copy on select**. Programs that take the mouse, such as tmux or vim, still get the click. **Paste with right click** is now part of this choice, and nothing changes for the settings you have.
+
 ### Changed
 
 - Elio opens a local shell when it starts and has no tabs to bring back, and so does **New window**. It is the one that **Default local shell** in Settings names. If you start Elio to open something else, such as `elio ssh web-1`, only that opens.
@@ -17,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Elio could close by itself as a local or dynamic port forward stopped.
+- Spanish translations now stay consistent in tone and wording, fixing mistakes in certificate authority help, exit codes, tmux messages, and file extraction notices.
 
 ## [0.5.501] - 2026-12-28
 

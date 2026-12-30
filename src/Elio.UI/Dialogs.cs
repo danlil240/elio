@@ -6,6 +6,7 @@ using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Elio.Connections;
 using Elio.Core;
 using Elio.Terminal;
@@ -1125,7 +1126,7 @@ public sealed partial class DialogHost : Panel
         CheckBox copyWithF5 = Check(L.T("F5 copies files to the other side, as in Norton Commander (Ctrl+R refreshes)"), settings.CopyFilesWithF5, "copy-f5");
         copyWithF5.IsVisible = !AppServices.MobileLayout;
         CheckBox copy = Check(L.T("Copy on select"), settings.CopyOnSelect, "copy");
-        CheckBox paste = Check(L.T("Paste with right click"), settings.RightClickPaste, "paste");
+        var rightClick = new ComboBox { ItemsSource = new List<string> { L.T("Show the menu"), L.T("Paste"), L.T("Copy the selection, or paste when nothing is selected") }, SelectedIndex = (int)RightClickRules.Of(settings), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "right-click" };
         CheckBox programsCopy = Check(L.T("Let programs in a terminal, such as vim or tmux on a server, copy to this device's clipboard"), settings.ProgramsMayCopy, "programs-copy");
         CheckBox light = Check(L.T("Light interface (applies after a restart)"), settings.LightInterface, "light");
         CheckBox followSystem = Check(L.T("Switch theme when the system goes light or dark"), settings.FollowSystemTheme, "follow-system");
@@ -1179,13 +1180,17 @@ public sealed partial class DialogHost : Panel
         openLinks.IsVisible = links is not null;
         TextBox summon = Input(settings.SummonKey, tag: "summon");
         CheckBox fromTop = Check(L.T("Drop the window down from the top of the screen"), settings.SummonFromTop, "summon-top");
-        TextBox highlights = MultiLine(string.Join('\n', settings.Highlights.Select(FormatHighlight)), "highlights");
+        string originalHighlights = string.Join('\n', settings.Highlights.Select(FormatHighlight));
+        TextBox highlights = MultiLine(originalHighlights, "highlights");
+        var output = new OutputHighlightFields(settings, highlights, theme, lightTheme, followSystem);
         TextBox triggers = MultiLine(string.Join('\n', settings.Triggers), "triggers");
         Button save = MakeButton(L.T("Save"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
 
-        void Submit()
+        void Submit(Action? next = null)
         {
+            string? highlightProblem = output.StoreIfValid(settings);
+            next?.Invoke();
             settings.Theme = themes[Math.Max(0, theme.SelectedIndex)];
             settings.Language = language.SelectedIndex <= 0 ? null : L.Languages[language.SelectedIndex - 1].Code;
             // A comma is how many languages write 14.5, and read as it stands it would make that 145.
@@ -1203,7 +1208,7 @@ public sealed partial class DialogHost : Panel
             settings.SystemNotifications = systemNotifications.IsChecked == true;
             settings.CopyFilesWithF5 = copyWithF5.IsChecked == true;
             settings.CopyOnSelect = copy.IsChecked == true;
-            settings.RightClickPaste = paste.IsChecked == true;
+            RightClickRules.Set(settings, (RightClickAction)Math.Max(0, rightClick.SelectedIndex));
             settings.ProgramsMayCopy = programsCopy.IsChecked == true;
             settings.LightInterface = light.IsChecked == true;
             settings.FollowSystemTheme = followSystem.IsChecked == true;
@@ -1231,9 +1236,10 @@ public sealed partial class DialogHost : Panel
             if (lockApp.IsVisible && (lockApp.IsChecked == true) != settings.LockApp) _ = ChangeLockAsync(lockApp.IsChecked == true);
             if ((earlierStates.IsChecked == true) != settings.KeepEarlierStates) _ = ChangeEarlierStatesAsync(earlierStates.IsChecked == true);
             if (links is not null && (openLinks.IsChecked == true) != linksWereOurs) _ = ChangeLinksAsync(links, openLinks.IsChecked == true);
-            settings.Highlights = (highlights.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(ParseHighlight).ToList();
+            if (highlights.Text != originalHighlights) settings.Highlights = ReadHighlights(highlights);
             settings.Triggers = (triggers.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
             result.TrySetResult(true);
+            if (highlightProblem is not null) _ = ShowMessageAsync(L.T("Output highlighting"), highlightProblem);
         }
 
         save.Click += (_, _) => Submit();
@@ -1241,22 +1247,14 @@ public sealed partial class DialogHost : Panel
         connectAi.HorizontalAlignment = HorizontalAlignment.Left;
         connectAi.IsVisible = connectAiTool is not null;
         connectAi.Tag = "connect-ai";
-        connectAi.Click += (_, _) =>
-        {
-            connectAiTool?.Invoke();
-            Submit();
-        };
+        connectAi.Click += (_, _) => Submit(connectAiTool);
         cancel.Click += (_, _) => result.TrySetResult(false);
 
         // A phone keeps an app's files to itself.
-        StackPanel data = DataFolder(vault, () =>
-        {
-            vaultPassword?.Invoke();
-            Submit();
-        });
+        StackPanel data = DataFolder(vault, () => Submit(vaultPassword));
         data.IsVisible = !AppServices.MobileLayout;
 
-        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, closeEnded, confirmClose, keepConnections, systemNotifications, updates, copy, paste, programsCopy, groupTabs, defaultShellField, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, data, hello, lockApp, earlierStates, openLinks, copyWithF5, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
+        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, closeEnded, confirmClose, keepConnections, systemNotifications, updates, copy, Field(L.T("Right click"), rightClick), programsCopy, groupTabs, defaultShellField, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, data, hello, lockApp, earlierStates, openLinks, copyWithF5, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, output.View, Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
     });
 
     /// <summary>
@@ -1527,6 +1525,9 @@ public sealed partial class DialogHost : Panel
 
     private static string FormatHighlight(HighlightRule rule) => $"#{rule.Color:x6} {rule.Pattern}";
 
+    private static List<HighlightRule> ReadHighlights(TextBox input) =>
+        (input.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(ParseHighlight).ToList();
+
     private static HighlightRule ParseHighlight(string line)
     {
         int space = line.IndexOf(' ');
@@ -1537,7 +1538,8 @@ public sealed partial class DialogHost : Panel
     }
 
     /// <summary>A searchable list of commands. Returns the chosen one, or null if dismissed.</summary>
-    public Task<PaletteItem?> ChooseAsync(IReadOnlyList<PaletteItem> items, string placeholder) => Enqueue<PaletteItem?>(null, result =>
+    /// <param name="all">Whether every match is listed, to be scrolled through, rather than only the first few. For a list that is read more than it is searched.</param>
+    public Task<PaletteItem?> ChooseAsync(IReadOnlyList<PaletteItem> items, string placeholder, bool all = false) => Enqueue<PaletteItem?>(null, result =>
     {
         const int MaxVisible = 12;
         const double RowHeight = 32;
@@ -1572,13 +1574,16 @@ public sealed partial class DialogHost : Panel
                 };
                 row.PointerPressed += (_, _) => result.TrySetResult(item);
                 list.Children.Add(row);
+
+                // The keys move the mark past what is on show, and the list goes after it.
+                if (all && i == selected) Avalonia.Threading.Dispatcher.UIThread.Post(row.BringIntoView, DispatcherPriority.Loaded);
             }
         }
 
         void Filter()
         {
             string text = search.Text?.Trim() ?? string.Empty;
-            shown = items.Where(i => text.Length == 0 || HostListView.Mentions(i.Title, text) || (i.Detail is not null && HostListView.Mentions(i.Detail, text))).Take(MaxVisible).ToList();
+            shown = items.Where(i => text.Length == 0 || HostListView.Mentions(i.Title, text) || (i.Detail is not null && HostListView.Mentions(i.Detail, text))).Take(all ? items.Count : MaxVisible).ToList();
             selected = 0;
             Render();
         }
@@ -1603,7 +1608,8 @@ public sealed partial class DialogHost : Panel
         Filter();
         FocusWhenShown(search);
 
-        Border card = Card(new StackPanel { Spacing = 8, Children = { search, list } }, 580);
+        Control rows = all ? new ScrollViewer { Content = list, MaxHeight = MaxVisible * (RowHeight + 1) } : list;
+        Border card = Card(new StackPanel { Spacing = 8, Children = { search, rows } }, 580);
         card.VerticalAlignment = VerticalAlignment.Top;
         card.Margin = new Thickness(0, 84, 0, 0);
         card.Padding = new Thickness(10);

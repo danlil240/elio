@@ -35,6 +35,9 @@ public static class TerminalThemeFile
         "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightPurple", "brightCyan", "brightWhite",
     ];
 
+    /// <summary>The ANSI slot for a Windows Terminal color name, or -1 if it has none.</summary>
+    public static int AnsiIndex(string name) => Array.IndexOf(WindowsTerminalColors, name);
+
     // The same sixteen as Alacritty names them, each with the heading it is found under.
     private static readonly string[] AlacrittyColors =
     [

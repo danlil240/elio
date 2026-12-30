@@ -142,7 +142,7 @@ public sealed class WindowTests(WindowFixture app)
     {
         AppSettings settings = AppServices.Settings;
         string before = Written(settings);
-        (bool paste, string editor) = (settings.RightClickPaste, settings.EditorCommand);
+        (bool copy, string editor) = (settings.CopyOnSelect, settings.EditorCommand);
         string program = "editor-" + Unique();
         int saves = 0;
         void Count() => saves++;
@@ -151,10 +151,10 @@ public sealed class WindowTests(WindowFixture app)
         {
             // Changed and then cancelled, nothing is kept.
             window.Click(window.Find<Button>("footer-settings"));
-            CheckBox box = window.Find<CheckBox>("paste", window.Dialogs);
-            Assert.Equal(paste, box.IsChecked);
+            CheckBox box = window.Find<CheckBox>("copy", window.Dialogs);
+            Assert.Equal(copy, box.IsChecked);
             window.Click(box, fromLeft: 10);
-            Assert.Equal(!paste, box.IsChecked);
+            Assert.Equal(!copy, box.IsChecked);
             window.Click(window.All<Button>("secondary", window.Dialogs).Single(b => Equals(b.Content, L.T("Cancel"))));
             Assert.False(window.Dialogs.IsVisible);
             Assert.Equal(0, saves);
@@ -162,35 +162,35 @@ public sealed class WindowTests(WindowFixture app)
 
             // Changed and saved, it is in the settings the app uses and in the file.
             window.Click(window.Find<Button>("footer-settings"));
-            window.Click(window.Find<CheckBox>("paste", window.Dialogs), fromLeft: 10);
+            window.Click(window.Find<CheckBox>("copy", window.Dialogs), fromLeft: 10);
             window.Type(window.Find<TextBox>("editor", window.Dialogs), program);
             window.Click(window.Find<Button>("primary", window.Dialogs));
             Assert.False(window.Dialogs.IsVisible);
             Assert.Equal(1, saves);
-            Assert.Equal(!paste, settings.RightClickPaste);
+            Assert.Equal(!copy, settings.CopyOnSelect);
             Assert.Equal(program, settings.EditorCommand);
 
             AppSettings onDisk = WindowDriver.Saved<AppSettings>("SettingsStore");
             Assert.NotSame(settings, onDisk);
-            Assert.Equal(!paste, onDisk.RightClickPaste);
+            Assert.Equal(!copy, onDisk.CopyOnSelect);
             Assert.Equal(program, onDisk.EditorCommand);
             Assert.Equal(Written(settings), Written(onDisk));
 
             // The dialog shows it the next time it is opened.
             window.Click(window.Find<Button>("footer-settings"));
-            Assert.Equal(!paste, window.Find<CheckBox>("paste", window.Dialogs).IsChecked);
+            Assert.Equal(!copy, window.Find<CheckBox>("copy", window.Dialogs).IsChecked);
             Assert.Equal(program, window.Find<TextBox>("editor", window.Dialogs).Text);
             window.Press(PhysicalKey.Escape);
             Assert.False(window.Dialogs.IsVisible);
 
             // And saving changed nothing that was not touched: with the two put back, the settings are what they were.
-            (settings.RightClickPaste, settings.EditorCommand) = (paste, editor);
+            (settings.CopyOnSelect, settings.EditorCommand) = (copy, editor);
             Assert.Equal(before, Written(settings));
         }
         finally
         {
             AppServices.SettingsChanged -= Count;
-            (settings.RightClickPaste, settings.EditorCommand) = (paste, editor);
+            (settings.CopyOnSelect, settings.EditorCommand) = (copy, editor);
             AppServices.SaveSettings();
         }
     });

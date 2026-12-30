@@ -25,7 +25,8 @@ internal sealed record Composition(string Text, int Cursor);
 /// Draws a terminal. Each row keeps what it needs to draw itself, and only rows the engine reports
 /// as changed are rebuilt. Used only on the render thread.
 /// </summary>
-internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IReadOnlyList<(Regex Pattern, uint Color)> highlights, uint selectionColor) : IDisposable
+internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IReadOnlyList<(Regex Pattern, uint Color)> highlights,
+    uint selectionColor, bool highlightText = false, uint? defaultForeground = null) : IDisposable
 {
     private sealed class RowLayer
     {
@@ -69,6 +70,8 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     private float[] _positions = new float[256];
     private char[] _runText = new char[256];
     private char[] _rowText = new char[256];
+    private readonly OutputHighlightRow? _textHighlights = highlightText && highlights.Count > 0 ? new() : null;
+    private bool _alternate;
     private bool _everRead;
     private readonly List<SearchHighlight> _searchMarks = [];
     private int _nextSearchMark;
@@ -114,7 +117,11 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
         long now = Environment.TickCount64;
         NextAnimation = session.AdvanceAnimations(now) is long due ? TimeSpan.FromMilliseconds(Math.Clamp(due - now, MinAnimationDelay, MaxAnimationDelay)) : null;
 
-        TerminalFrame? read = session.ReadFrame(BuildRow, _everRead ? FrameRead.Changes : FrameRead.All, gutter is null ? null : _marks);
+        // Full-screen programs choose their own text colors.
+        bool alternate = _textHighlights is not null && session.AlternateScreen;
+        FrameRead mode = _everRead && alternate == _alternate ? FrameRead.Changes : FrameRead.All;
+        _alternate = alternate;
+        TerminalFrame? read = session.ReadFrame(BuildRow, mode, gutter is null ? null : _marks);
         if (read is not TerminalFrame frame) return null;
         _everRead = true;
 
@@ -340,7 +347,7 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     }
 
     // Close enough for a hint: the scripts and symbols that terminals give two cells.
-    private static bool IsWide(int codepoint) => codepoint is
+    internal static bool IsWide(int codepoint) => codepoint is
         (>= 0x1100 and <= 0x115F) or (>= 0x2E80 and <= 0xA4CF) or (>= 0xAC00 and <= 0xD7A3) or (>= 0xF900 and <= 0xFAFF)
         or (>= 0xFE30 and <= 0xFE4F) or (>= 0xFF00 and <= 0xFF60) or (>= 0xFFE0 and <= 0xFFE6) or (>= 0x1F300 and <= 0x1FAFF) or (>= 0x20000 and <= 0x3FFFD);
 
@@ -502,8 +509,13 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     {
         row.Clear();
         BuildBackgrounds(row, cells);
-        if (highlights.Count > 0) BuildHighlights(row, cells);
-        BuildText(row, cells);
+        ReadOnlySpan<uint?> colors = default;
+        if (_textHighlights is not null)
+        {
+            if (!_alternate) colors = _textHighlights.For(cells, highlights);
+        }
+        else if (highlights.Count > 0) BuildHighlights(row, cells);
+        BuildText(row, cells, colors);
         BuildLines(row, cells);
     }
 
@@ -648,7 +660,7 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
         }
     }
 
-    private void BuildText(RowLayer row, ReadOnlySpan<TerminalCell> cells)
+    private void BuildText(RowLayer row, ReadOnlySpan<TerminalCell> cells, ReadOnlySpan<uint?> colors)
     {
         uint blobColor = 0;
         SKFont? runFont = null;
@@ -695,6 +707,10 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
             bool italic = (cell.Flags & CellFlags.Italic) != 0;
             uint alpha = (cell.Flags & CellFlags.Faint) != 0 ? 0x99000000u : 0xFF000000u;
             uint color = alpha | cell.Foreground;
+            // Leave selections, colored output from programs and the command being typed alone.
+            if (!colors.IsEmpty && colors[x] is uint ink && (cell.Flags & (CellFlags.Faint | CellFlags.HasBackground)) == 0
+                && (defaultForeground is null || cell.Foreground == defaultForeground))
+                color = alpha | ink;
             var (font, glyph) = fonts.Resolve(cell.Codepoint, bold, italic);
 
             if (cell.Cluster is not null)

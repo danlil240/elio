@@ -88,6 +88,19 @@ public static partial class HostImport
     private static int? PortIn(string text) => PortOr(text, 0) is > 0 and var port ? port : null;
 
     /// <summary>
+    /// A key file as another program wrote its path down, with the names that program has for the user's own folder
+    /// put right. Null when what is left is not a whole path: what another is counted from is up to that program.
+    /// </summary>
+    private static string? ImportedKeyPath(string path, params string[] homeNames)
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        foreach (string name in homeNames) path = path.Replace(name, home, StringComparison.OrdinalIgnoreCase);
+        if (path == "~" || path.StartsWith("~/", StringComparison.Ordinal) || path.StartsWith("~\\", StringComparison.Ordinal)) path = home + path[1..];
+
+        return Path.IsPathFullyQualified(path) ? path : null;
+    }
+
+    /// <summary>
     /// A Windows account with its domain in front, which is how the two are kept as one user name here. A name
     /// that says where it belongs already, as "domain\user" or "user@domain", is left as it is.
     /// </summary>
