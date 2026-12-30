@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The first page with **Local shell**, **Add server**, **Import OpenSSH config** and **Command palette**. **Add server** is the **+** above the server list, and the command palette (`Ctrl+Shift+P`) has it too, as well as **Import OpenSSH config** and your local shells.
 
+### Fixed
+
+- Elio could close by itself as a local or dynamic port forward stopped.
+
 ## [0.5.501] - 2026-12-28
 
 Everything in the original's 0.5.2, 0.5.3 and 0.5.4, with two exceptions. **Open Mac screen** and its login window stay out, because this fork's releases are built without the helper they need. So do the Localtonet devices with their new setting, and the line at the bottom of the server list that links to the original's maker.

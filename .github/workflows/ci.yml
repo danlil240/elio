@@ -2,7 +2,10 @@
 # and the Android app on Linux. The terminal engine comes from native/out in the repository; a release rebuilds it from
 # source.
 #
-# The tests run on all three. native/out in the repository has only the Linux and Windows engine, so on macOS the tests
+# In a fork the Mac is left out. This one releases nothing for it (release.yml), and GitHub had so rarely one free that
+# nearly every run here failed after 15 minutes of waiting, with nothing wrong in the code.
+#
+# The tests run on all of them. native/out in the repository has only the Linux and Windows engine, so on macOS the tests
 # that drive the real terminal engine ([EngineFact], [EngineTheory]) are skipped and say why; the rest run everywhere.
 # Those that start the window and click through it (WindowTests) use Avalonia without a screen, so no runner needs a
 # display for them.
@@ -36,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os: ${{ fromJSON(github.repository == 'localtonet/elio' && '["ubuntu-latest", "windows-latest", "macos-15-intel"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     # About 11 on the Mac, and half of that on the others. Without a limit, a machine that stands still is kept for six hours.
     timeout-minutes: 30
